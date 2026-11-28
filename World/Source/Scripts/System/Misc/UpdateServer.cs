@@ -72,7 +72,42 @@ namespace Server.Misc
 			Log( string.Format( "ready (watchdog {0}s, pid/port wait {1}s, port {2})",
 				(int)ShutdownWatchdog.TotalSeconds, ReplacementWaitSeconds, MySettings.S_Port ) );
 
+			CheckPortAvailability();
+
 			ResumePendingBuild();
+		}
+
+		/// <summary>
+		/// Startup sanity check.  Listener.Bind() only prints "Listener Failed: … (In Use)" and then
+		/// carries on with no listener at all, which leaves players hanging at authentication; so say
+		/// it plainly in UpdateServer.log too, where it can be read afterwards.
+		/// </summary>
+		private static void CheckPortAvailability()
+		{
+			try
+			{
+				System.Net.Sockets.TcpListener probe = new System.Net.Sockets.TcpListener( System.Net.IPAddress.Any, MySettings.S_Port );
+
+				try
+				{
+					probe.Start();
+				}
+				finally
+				{
+					probe.Stop();
+				}
+
+				Log( string.Format( "port {0} was free at startup", MySettings.S_Port ) );
+			}
+			catch ( Exception ex )
+			{
+				string message = string.Format(
+					"port {0} is ALREADY IN USE ({1}) - another server instance is probably still running, and this one will not accept players (Listener Failed).",
+					MySettings.S_Port, ex.Message );
+
+				Console.WriteLine( "[UpdateServer] WARNING: {0}", message );
+				Log( "WARNING: " + message );
+			}
 		}
 
 		#region Command

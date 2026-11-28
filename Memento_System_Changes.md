@@ -9,7 +9,7 @@ This document tracks every file created or edited for the Memento Coin / Artefac
 Every source change leaves two trails:
 
 - **Back up first.** Copy the file *before* editing it into `Backups/` (git-ignored) as `<OriginalFileName>.<YYYY-MM-DD-HHMMSS>.bak` — e.g. `Backups/ResourceMods.cs.2026-11-15-135748.bak`. One backup per editing session, and the numbered entry names it (`Backed up as …`).
-- **Record the change.** Add the next numbered entry to `## Change History (newest last)` (bold one-line summary, indented `-` detail bullets, compile result at the end) and update the `## Files Created` / `## Files Edited` tables plus the matching `## Current Behaviour` section when behaviour changes. The last entry is **272**, so the next entry is **273**.
+- **Record the change.** Add the next numbered entry to `## Change History (newest last)` (bold one-line summary, indented `-` detail bullets, compile result at the end) and update the `## Files Created` / `## Files Edited` tables plus the matching `## Current Behaviour` section when behaviour changes. The last entry is **273**, so the next entry is **274**.
 - **Never leave a file without a rollback point.** If an edit ever happens before its backup is taken, snapshot the file immediately afterwards anyway (same naming), note it in the entry, and refresh the snapshot before the next edit.
 
 Paths in the tables are relative to the `World` folder — `World/` in this repository, which mirrors the older standalone copy at `/home/Feesh/World` the tables were first written against.
@@ -1493,6 +1493,14 @@ No other files were modified.
   - **Verified:** with the port held for 5 s by another process while the old PID was already gone, the wrapper waited for the port and logged `wrapper: waited 0 s for pid / 3 s for port, starting the server` - it no longer launches into a busy port. Generated Windows wrapper inspected (`:waitpid` -> `:waitport` -> `:swap` -> `:staged` -> `:launch`, progress echoed to `Data/Logs/UpdateServer-restart.log`). Scripts `mcs` -> **0 errors, 6507 warnings**.
   - **Diagnosing a Windows box that still fails:** (1) does the console show the `[UpdateServer] ready (restart watchdog ...)` line at startup; (2) does `Data/Logs/UpdateServer-restart.log` exist and what do its timestamps say; (3) what does `Data/Logs/UpdateServer.log` show around the restart (look for `Shutdown was still running after 20 seconds`); (4) do `netstat -ano | findstr :2593` and `tasklist | findstr /I world.exe` show exactly one listener on one process; (5) does `git log --oneline -2` include `216d2f6`.
   - **Backups:** `Backups/UpdateServer.cs.2026-11-28-152320.bak` and `Backups/Memento_System_Changes.md.2026-11-28-152320.bak`.
+
+273. **Startup port probe: the log now names the cause of a "Listener Failed" start** - edited `Source/Scripts/System/Misc/UpdateServer.cs`.
+  - **What the Windows UpdateServer.log showed:** the pipeline itself works there - 22:21, 14:55, 15:12 and 15:28 all pulled, rebuilt the core with csc, restarted and processed the rebuild marker; the two "world was already rebuilt ... skipped" lines show the double-build guard doing its job.
+  - **Anomaly 1 - the box is behind.** None of those restarts logged `ready (restart watchdog ...)`, so the shard was running a build older than `e511f73 System Update fixes` (15:26), which is where the fingerprint and the port wait live. A pull plus a restart is required before any of this can act.
+  - **Anomaly 2 - two instances.** The 14:55 cycle logged `World rebuild pending` **twice** (14:57:10 and 14:58:01), i.e. two separate processes loaded the world; the first never reached its 60 s build, so it died in between - the signature of a crash plus a `CrashGuard` restart, and exactly the situation that leaves one instance printing `Listener Failed` while players hang at authentication.
+  - **New:** `CheckPortAvailability()` runs in `Initialize()` and writes to `UpdateServer.log` either `port 2593 was free at startup` or `WARNING: port 2593 is ALREADY IN USE (…) - another server instance is probably still running, and this one will not accept players (Listener Failed).` No more relying on console scrollback.
+  - **Verified:** with 2593 free the log recorded `port 2593 was free at startup`; with a listener holding it, the WARNING fired with `Address already in use`. Scripts `mcs` -> **0 errors, 6507 warnings**.
+  - **Backups:** `Backups/UpdateServer.cs.2026-11-28-153552.bak` and `Backups/Memento_System_Changes.md.2026-11-28-153552.bak`.
 
 ---
 
