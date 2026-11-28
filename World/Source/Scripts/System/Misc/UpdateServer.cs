@@ -35,7 +35,7 @@ namespace Server.Misc
 	{
 		private const string MarkerFile = "Data/Logs/RebuildWorldAfterRestart.flag";
 		private const string LogFile = "Data/Logs/UpdateServer.log";
-		private const string RestartScriptFile = "Data/Logs/UpdateServer-restart.bat";
+		private const string RestartScriptFile = "UpdateServer-restart.bat";
 
 		// On Windows csc cannot overwrite the running World.exe, so the core is built to a staging
 		// file and the restart wrapper swaps it in after this process has exited.
@@ -65,6 +65,12 @@ namespace Server.Misc
 		{
 			CommandSystem.Register( "UpdateServer", AccessLevel.Administrator, new CommandEventHandler( UpdateServer_OnCommand ) );
 			CommandSystem.Register( "PullAndRebuild", AccessLevel.Administrator, new CommandEventHandler( UpdateServer_OnCommand ) );
+
+			// Fingerprint: proves which build of this file a running shard actually compiled.
+			Console.WriteLine( "[UpdateServer] ready (restart watchdog {0}s, replacement waits up to {1}s for the old pid and port {2}).",
+				(int)ShutdownWatchdog.TotalSeconds, ReplacementWaitSeconds, MySettings.S_Port );
+			Log( string.Format( "ready (watchdog {0}s, pid/port wait {1}s, port {2})",
+				(int)ShutdownWatchdog.TotalSeconds, ReplacementWaitSeconds, MySettings.S_Port ) );
 
 			ResumePendingBuild();
 		}
@@ -479,7 +485,7 @@ namespace Server.Misc
 			ProcessStartInfo psi = new ProcessStartInfo();
 
 			psi.FileName = "/bin/sh";
-			psi.Arguments = "-c " + Quote( BuildUnixRestartCommand( GetWorldDirectory(), GetUnixRestartCommand(), Process.GetCurrentProcess().Id ) );
+			psi.Arguments = "-c " + Quote( BuildUnixRestartCommand( GetWorldDirectory(), GetUnixRestartCommand(), Process.GetCurrentProcess().Id, MySettings.S_Port ) );
 			psi.WorkingDirectory = GetWorldDirectory();
 			psi.UseShellExecute = false;
 			psi.CreateNoWindow = true;
@@ -493,7 +499,7 @@ namespace Server.Misc
 		/// Data/Logs/UpdateServer-restart.log so a stuck restart is diagnosable.  Public and free of
 		/// side effects so it can be exercised by a harness.
 		/// </summary>
-		public static string BuildUnixRestartCommand( string worldDirectory, List<string> command, int pid )
+		public static string BuildUnixRestartCommand( string worldDirectory, List<string> command, int pid, int port )
 		{
 			string log = Quote( "Data/Logs/UpdateServer-restart.log" );
 
@@ -512,7 +518,10 @@ namespace Server.Misc
 			sb.Append( " ]; do st=$(sed -n 's/.*) \\(.\\).*/\\1/p' /proc/" );
 			sb.Append( pid );
 			sb.Append( "/stat 2>/dev/null); [ \"$st\" = Z ] && break; i=$((i+1)); sleep 1; done" );
-			sb.Append( "; echo \"$(date '+%F %T') wrapper: waited $i s, starting the server\" >> " );
+			sb.Append( "; p=0; while command -v ss >/dev/null 2>&1 && ss -ltn 2>/dev/null | grep -q \"[:.]" );
+			sb.Append( port );
+			sb.Append( " \" && [ $p -lt 45 ]; do p=$((p+1)); sleep 1; done" );
+			sb.Append( "; echo \"$(date '+%F %T') wrapper: waited $i s for pid / $p s for port, starting\" >> " );
 			sb.Append( log );
 			sb.Append( "; cd " );
 			sb.Append( Quote( worldDirectory ) );
@@ -530,14 +539,14 @@ namespace Server.Misc
 		private static void StartWindowsReplacement()
 		{
 			string world = GetWorldDirectory();
-			string script = Path.Combine( world, RestartScriptFile );
+			string script = Path.Combine( world, "Data", "Logs", RestartScriptFile );
 
 			string dir = Path.GetDirectoryName( script );
 
 			if ( !string.IsNullOrEmpty( dir ) && !Directory.Exists( dir ) )
 				Directory.CreateDirectory( dir );
 
-			File.WriteAllText( script, BuildWindowsRestartScript( world, Core.Arguments, Process.GetCurrentProcess().Id ) );
+			File.WriteAllText( script, BuildWindowsRestartScript( world, Core.Arguments, Process.GetCurrentProcess().Id, MySettings.S_Port ) );
 
 			ProcessStartInfo psi = new ProcessStartInfo();
 
@@ -556,7 +565,7 @@ namespace Server.Misc
 		/// produced one, then start the shard again.  Progress is appended to
 		/// Data\Logs\UpdateServer-restart.log.  Kept public and side-effect free for a harness.
 		/// </summary>
-		public static string BuildWindowsRestartScript( string worldDirectory, string arguments, int pid )
+		public static string BuildWindowsRestartScript( string worldDirectory, string arguments, int pid, int port )
 		{
 			string args = ( arguments == null ? "" : arguments.Trim() );
 			string log = "Data\\Logs\\UpdateServer-restart.log";
@@ -564,21 +573,30 @@ namespace Server.Misc
 			StringBuilder sb = new StringBuilder();
 
 			sb.AppendLine( "@echo off" );
-			sb.AppendLine( "REM Written by [UpdateServer].  Waits for the old server to exit, swaps in a" );
-			sb.AppendLine( "REM freshly compiled World.exe (when one was built) and starts the shard again." );
+			sb.AppendLine( "REM Written by [UpdateServer].  Waits for the old server to exit and for the port to be" );
+			sb.AppendLine( "REM released, swaps in a freshly compiled World.exe (when one was built) and starts it." );
 			sb.AppendLine( "ping -n 4 127.0.0.1 >NUL" );
 			sb.AppendLine( "cd /d \"" + worldDirectory + "\"" );
 			sb.AppendLine( "echo %DATE% %TIME% wrapper: waiting for pid " + pid + " >> \"" + log + "\"" );
 			sb.AppendLine( "set TRIES=0" );
 			sb.AppendLine( ":waitpid" );
 			sb.AppendLine( "tasklist /FI \"PID eq " + pid + "\" 2>NUL | find /I \"World.exe\" >NUL" );
+			sb.AppendLine( "if errorlevel 1 goto waitport" );
+			sb.AppendLine( "set /a TRIES+=1" );
+			sb.AppendLine( "if %TRIES% GEQ " + ReplacementWaitSeconds + " goto waitport" );
+			sb.AppendLine( "ping -n 2 127.0.0.1 >NUL" );
+			sb.AppendLine( "goto waitpid" );
+			sb.AppendLine( ":waitport" );
+			sb.AppendLine( "set TRIES=0" );
+			sb.AppendLine( ":portloop" );
+			sb.AppendLine( "netstat -ano 2>NUL | findstr /R /C:\":" + port + " .*LISTENING\" >NUL" );
 			sb.AppendLine( "if errorlevel 1 goto swap" );
 			sb.AppendLine( "set /a TRIES+=1" );
 			sb.AppendLine( "if %TRIES% GEQ " + ReplacementWaitSeconds + " goto swap" );
 			sb.AppendLine( "ping -n 2 127.0.0.1 >NUL" );
-			sb.AppendLine( "goto waitpid" );
+			sb.AppendLine( "goto portloop" );
 			sb.AppendLine( ":swap" );
-			sb.AppendLine( "echo %DATE% %TIME% wrapper: old pid gone, starting the server >> \"" + log + "\"" );
+			sb.AppendLine( "echo %DATE% %TIME% wrapper: pid gone / port " + port + " free, starting the server >> \"" + log + "\"" );
 			sb.AppendLine( "set TRIES=0" );
 			sb.AppendLine( ":staged" );
 			sb.AppendLine( "if not exist \"" + WindowsStagingFile + "\" goto launch" );
