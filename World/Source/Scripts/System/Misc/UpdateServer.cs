@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using Server.Accounting;
@@ -477,8 +478,9 @@ namespace Server.Misc
 				Console.WriteLine( "[UpdateServer] Core.Kill failed: {0}", ex.Message );
 			}
 
-			// Core.Kill normally takes the process down immediately; this is only a fallback.
-			Environment.Exit( 0 );
+			// Core.Kill normally takes the process down immediately; this is only a fallback, and it
+			// uses the OS primitive so a wedged managed shutdown cannot leave the socket held.
+			HardExit( 1 );
 		}
 
 		/// <summary>
@@ -493,16 +495,76 @@ namespace Server.Misc
 				Thread.Sleep( (int)ShutdownWatchdog.TotalMilliseconds );
 
 				string message = string.Format(
-					"Shutdown was still running after {0} seconds; forcing the process to exit so the replacement can bind.",
+					"Shutdown was still running after {0} seconds; terminating the process so the replacement can bind.",
 					(int)ShutdownWatchdog.TotalSeconds );
 
 				Console.WriteLine( "[UpdateServer] {0}", message );
 				Log( message );
 
-				Environment.Exit( 0 );
+				// A dedicated file as well: the shared log can be locked by whatever the shutdown is
+				// stuck on, and we want this line on disk even then.
+				try
+				{
+					using ( StreamWriter op = new StreamWriter( "Data/Logs/UpdateServer-watchdog.log", true ) )
+						op.WriteLine( "[{0}] {1}", DateTime.Now.ToString( "yyyy-MM-dd HH:mm:ss" ), message );
+				}
+				catch
+				{
+				}
+
+				HardExit( 1 );
 			}
 			catch
 			{
+			}
+		}
+
+		[DllImport( "kernel32.dll" )]
+		private static extern IntPtr GetCurrentProcess();
+
+		[DllImport( "kernel32.dll", SetLastError = true )]
+		private static extern bool TerminateProcess( IntPtr hProcess, uint uExitCode );
+
+		[DllImport( "libc", EntryPoint = "kill", SetLastError = true )]
+		private static extern int SysKill( int pid, int sig );
+
+		/// <summary>
+		/// Terminates this process with the OS primitive, because a managed Environment.Exit() can be
+		/// blocked by whatever is wedging the shutdown - and while the process lives it keeps the
+		/// listen socket, which is what produces "Listener Failed (In Use)" in the replacement plus
+		/// players hanging at authentication.  Never returns.
+		/// </summary>
+		private static void HardExit( uint code )
+		{
+			try
+			{
+				if ( IsUnixHost() )
+					SysKill( GetCurrentProcessId(), 9 ); // SIGKILL
+				else
+					TerminateProcess( GetCurrentProcess(), code );
+			}
+			catch
+			{
+			}
+
+			try
+			{
+				Environment.Exit( (int)code );
+			}
+			catch
+			{
+			}
+		}
+
+		private static int GetCurrentProcessId()
+		{
+			try
+			{
+				return Process.GetCurrentProcess().Id;
+			}
+			catch
+			{
+				return -1;
 			}
 		}
 
@@ -556,6 +618,17 @@ namespace Server.Misc
 			sb.Append( "; p=0; while command -v ss >/dev/null 2>&1 && ss -ltn 2>/dev/null | grep -q \"[:.]" );
 			sb.Append( port );
 			sb.Append( " \" && [ $p -lt 45 ]; do p=$((p+1)); sleep 1; done" );
+			sb.Append( "; if command -v ss >/dev/null 2>&1 && ss -ltn 2>/dev/null | grep -q \"[:.]" );
+			sb.Append( port );
+			sb.Append( " \"; then echo \"$(date '+%F %T') wrapper: port " );
+			sb.Append( port );
+			sb.Append( " STILL IN USE after $p s - NOT starting another instance\" >> " );
+			sb.Append( log );
+			sb.Append( "; ss -ltn 2>/dev/null | grep \"[:.]" );
+			sb.Append( port );
+			sb.Append( " \" >> " );
+			sb.Append( log );
+			sb.Append( "; exit 1; fi" );
 			sb.Append( "; echo \"$(date '+%F %T') wrapper: waited $i s for pid / $p s for port, starting\" >> " );
 			sb.Append( log );
 			sb.Append( "; cd " );
@@ -618,18 +691,28 @@ namespace Server.Misc
 			sb.AppendLine( "tasklist /FI \"PID eq " + pid + "\" 2>NUL | find /I \"World.exe\" >NUL" );
 			sb.AppendLine( "if errorlevel 1 goto waitport" );
 			sb.AppendLine( "set /a TRIES+=1" );
-			sb.AppendLine( "if %TRIES% GEQ " + ReplacementWaitSeconds + " goto waitport" );
+			sb.AppendLine( "if %TRIES% GEQ " + ReplacementWaitSeconds + " goto pidtimeout" );
 			sb.AppendLine( "ping -n 2 127.0.0.1 >NUL" );
 			sb.AppendLine( "goto waitpid" );
+			sb.AppendLine( ":pidtimeout" );
+			sb.AppendLine( "echo %DATE% %TIME% wrapper: pid " + pid + " STILL RUNNING after " + ReplacementWaitSeconds + " s >> \"" + log + "\"" );
 			sb.AppendLine( ":waitport" );
 			sb.AppendLine( "set TRIES=0" );
 			sb.AppendLine( ":portloop" );
-			sb.AppendLine( "netstat -ano 2>NUL | findstr /R /C:\":" + port + " .*LISTENING\" >NUL" );
+			// NOTE: `findstr /C:` searches *literally* and overrides /R, so the regex used here before
+			// (\"... .*LISTENING\") never matched and the loop exited immediately.  Plain `find` is a
+			// literal substring search and is what we actually want.
+			sb.AppendLine( "netstat -ano 2>NUL | find \":" + port + " \" | find /I \"LISTENING\" >NUL" );
 			sb.AppendLine( "if errorlevel 1 goto swap" );
 			sb.AppendLine( "set /a TRIES+=1" );
-			sb.AppendLine( "if %TRIES% GEQ " + ReplacementWaitSeconds + " goto swap" );
+			sb.AppendLine( "if %TRIES% GEQ " + ReplacementWaitSeconds + " goto portbusy" );
 			sb.AppendLine( "ping -n 2 127.0.0.1 >NUL" );
 			sb.AppendLine( "goto portloop" );
+			sb.AppendLine( ":portbusy" );
+			sb.AppendLine( "echo %DATE% %TIME% wrapper: port " + port + " STILL IN USE after " + ReplacementWaitSeconds + " s - NOT starting another instance >> \"" + log + "\"" );
+			sb.AppendLine( "netstat -ano 2>NUL | find \":" + port + " \" >> \"" + log + "\"" );
+			sb.AppendLine( "tasklist 2>NUL | find /I \"World.exe\" >> \"" + log + "\"" );
+			sb.AppendLine( "exit /b 1" );
 			sb.AppendLine( ":swap" );
 			sb.AppendLine( "echo %DATE% %TIME% wrapper: pid gone / port " + port + " free, starting the server >> \"" + log + "\"" );
 			sb.AppendLine( "set TRIES=0" );
