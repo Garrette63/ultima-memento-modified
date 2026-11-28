@@ -3498,7 +3498,9 @@ namespace Server.Items
 			if ( strReq > 0 )
 				list.Add( 1061170, strReq.ToString() ); // strength requirement ~1_val~
 
-			list.Add( 1061182, EquipLayerName( Layer ) );
+			// Handedness. Bows and crossbows are Layer.TwoHanded but never set
+			// NeedsBothHands (BaseRanged only sets the layer), so read the layer here.
+			list.Add( 1061182, Layer == Layer.TwoHanded ? "Both Hands" : "Right Hand" );
 
 			if ( Density != Density.None )
 				list.Add( 1061182 + (int)Density );

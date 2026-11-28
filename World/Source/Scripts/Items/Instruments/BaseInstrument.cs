@@ -771,6 +771,7 @@ namespace Server.Items
 					list.Add( entry.Title );
 			}
 
+			// Instruments are hand-held, so the slot line is kept.
 			list.Add( 1061182, EquipLayerName( Layer ) );
 
 			if( m_UsesRemaining != oldUses )

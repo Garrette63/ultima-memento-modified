@@ -239,7 +239,7 @@ namespace Server
 		}
     }
 
-    public class CodexWisdom : TrinketTalisman
+    public class CodexWisdom : TrinketTalisman, ILootTierExempt
     {
 		public Mobile CodexOwner;
 		[CommandProperty( AccessLevel.GameMaster )]

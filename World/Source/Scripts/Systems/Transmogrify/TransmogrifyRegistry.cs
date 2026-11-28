@@ -20,6 +20,11 @@ namespace Server.Items
 		{
 			public int ItemID;
 			public int Hue;
+
+			// Set from the picker's "Loot Tier" switch: the item keeps its own look
+			// and stats but is left out of the loot-tier display (no tier line, no
+			// combined rank line, no tier name tint, no tier label hue).
+			public bool TierHidden;
 		}
 
 		private static readonly Dictionary<int, Original> m_Table = new Dictionary<int, Original>();
@@ -65,6 +70,58 @@ namespace Server.Items
 		public static int Count
 		{
 			get { return m_Table.Count; }
+		}
+
+		// True when the picker's Loot Tier switch has been turned off for this item.
+		public static bool IsTierHidden( Item item )
+		{
+			if ( item == null )
+				return false;
+
+			Original original;
+
+			return m_Table.TryGetValue( item.Serial.Value, out original ) && original.TierHidden;
+		}
+
+		// Turns the loot tier display off (or back on) for one item. The flag rides on
+		// the same row as the original appearance record, so it saves and prunes with
+		// it - no extra file and no core change.
+		public static void SetTierHidden( Item item, bool hidden )
+		{
+			if ( item == null || item.Deleted )
+				return;
+
+			Original original;
+
+			if ( !m_Table.TryGetValue( item.Serial.Value, out original ) )
+			{
+				if ( !hidden )
+					return; // nothing stored, nothing to turn back on
+
+				// Remember captures the current art, which is the right baseline for a
+				// later Revert as well.
+				Remember( item );
+
+				if ( !m_Table.TryGetValue( item.Serial.Value, out original ) )
+					return;
+			}
+
+			if ( original.TierHidden == hidden )
+				return;
+
+			original.TierHidden = hidden;
+
+			// Persist immediately, like a first Revert does, so the switch survives a
+			// crash before the next world save. Do not prune: World.FindItem can be
+			// blind to an item while it is being moved or equipped.
+			try
+			{
+				Save( false );
+			}
+			catch ( Exception ex )
+			{
+				Console.WriteLine( "[Transmogrify] saving the loot tier switch failed: {0}", ex );
+			}
 		}
 
 		// Records the item's current visuals as its original - unless one is already
@@ -201,6 +258,7 @@ namespace Server.Items
 
 					original.ItemID = itemID;
 					original.Hue = hue;
+					original.TierHidden = IsTrue( node.GetAttribute( "tier" ) );
 
 					m_Table[serial] = original;
 				}
@@ -258,6 +316,12 @@ namespace Server.Items
 					xml.WriteAttributeString( "serial", "0x" + kv.Key.ToString( "X8" ) );
 					xml.WriteAttributeString( "id", "0x" + kv.Value.ItemID.ToString( "X4" ) );
 					xml.WriteAttributeString( "hue", kv.Value.Hue.ToString() );
+
+					// only written when the picker's Loot Tier switch is off, so the
+					// file stays exactly as it was for everything else
+					if ( kv.Value.TierHidden )
+						xml.WriteAttributeString( "tier", "off" );
+
 					xml.WriteEndElement();
 				}
 
@@ -282,6 +346,16 @@ namespace Server.Items
 				for ( int i = 0; i < stale.Count; i++ )
 					m_Table.Remove( stale[i] );
 			}
+		}
+
+		// The tier attribute is only written when the switch is off ("tier=\"off\"").
+		// Other spellings are accepted so a hand-edited file still loads.
+		private static bool IsTrue( string value )
+		{
+			if ( string.IsNullOrEmpty( value ) )
+				return false;
+
+			return value == "off" || value == "1" || string.Compare( value, "true", true ) == 0;
 		}
 
 		private static int ParseInt( string value )

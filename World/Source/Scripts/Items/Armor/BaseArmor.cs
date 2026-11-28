@@ -1515,6 +1515,8 @@ namespace Server.Items
 			if ( (prop = GetDurabilityBonus()) > 0 )
 				list.Add( 1060410, prop.ToString() ); // durability ~1_val~%
 
+			// "Equipment: Chest/Legs/Helm/..." — the slot the piece occupies. Kept on
+			// every wearable, worn or not, so the tooltip says where it goes.
 			list.Add( 1061182, EquipLayerName( Layer ) );
 
 			if ( Density != Density.None )

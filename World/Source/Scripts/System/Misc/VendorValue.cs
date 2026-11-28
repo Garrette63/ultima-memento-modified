@@ -45,7 +45,17 @@ namespace Server
 		// text (ColorText3 is serialized); it is simply never printed again.
 		public static bool HideLegacyWorthText( Item item )
 		{
-			if ( item == null || item.CoinPrice <= 0 )
+			if ( item == null )
+				return false;
+
+			// Spellbooks fold their authored "<material> Bound" note into the loot-tier
+			// line ("Common Valorite Bound Magery Spellbook"), so while that line is
+			// showing the separate ColorText3 copy must not print. With loot tiers off
+			// (or the item unranked) the original line still shows, so nothing is lost.
+			if ( item is Spellbook && ItemRank.ShowsRankSummary( item ) )
+				return true;
+
+			if ( item.CoinPrice <= 0 )
 				return false;
 
 			string text = item.ColorText3;
@@ -93,14 +103,15 @@ namespace Server
 		}
 
 		// Mirrors BaseVendor.TryGetSellState plus the vendor's own price formula.
+		// Note: items inside a locked container are priced like any other item. This
+		// used to return 0 for them, mirroring the vendor's refusal, but the check
+		// only looked at the immediate parent: a sword lying directly in a locked
+		// chest showed no Worth while the same sword inside a bag in that chest did,
+		// and locked containers are routinely read (stealing, treasure chest resets,
+		// house secures). The vendor still refuses the sale at the counter.
 		public static long GetValue( Item item, Mobile from )
 		{
 			if ( item == null || item.Deleted || from == null || from.Skills == null )
-				return 0;
-
-			LockableContainer parent = item.ParentEntity as LockableContainer;
-
-			if ( parent != null && parent.Locked )
 				return 0;
 
 			// Unidentified loot is a locked NotIdentified container holding the real
@@ -254,6 +265,17 @@ namespace Server
 			eable.Free();
 		}
 
+		// Re-sends one item's tooltip for this viewer. Used after a change that alters
+		// what the tooltip should carry (e.g. the picker's Loot Tier switch) so the
+		// player sees it without relogging.
+		public static void RefreshTooltip( Mobile from, Item item )
+		{
+			if ( from == null || item == null || item.Deleted || from.NetState == null )
+				return;
+
+			SendPropertiesTo( from, item );
+		}
+
 		private static void Refresh( Mobile from, Item item )
 		{
 			if ( item != null && !item.Deleted )
@@ -293,6 +315,9 @@ namespace Server
 			{
 				item.GetProperties( list );
 				item.AppendChildProperties( list );
+
+				// One line above the Worth row: "Rare Valorite Longsword" in the tier hue.
+				ItemRank.AppendRankSummary( item, list );
 			}
 			finally
 			{

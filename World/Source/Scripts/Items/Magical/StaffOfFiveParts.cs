@@ -10,7 +10,7 @@ using Server.Misc;
 
 namespace Server.Items
 {
-	public class StaffFiveParts : QuarterStaff
+	public class StaffFiveParts : QuarterStaff, ILootTierExempt
 	{
 		public Mobile StaffOwner;
 		public string StaffName;

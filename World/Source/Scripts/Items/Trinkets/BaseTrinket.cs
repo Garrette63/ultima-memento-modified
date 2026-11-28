@@ -473,6 +473,7 @@ namespace Server.Items
 
 			base.AddResistanceProperties( list );
 
+			// "Equipment: Ring/Trinket/Neck/..." — the slot the piece occupies.
 			list.Add( 1061182, EquipLayerName( Layer ) );
 
 			if ( m_HitPoints >= 0 && m_MaxHitPoints > 0 )

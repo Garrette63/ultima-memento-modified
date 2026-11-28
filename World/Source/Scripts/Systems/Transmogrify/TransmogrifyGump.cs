@@ -18,6 +18,7 @@ namespace Server.Items
 		private const int ButtonApply = 950;
 		private const int ButtonRevert = 903;
 		private const int ButtonGear = 902;
+		private const int ButtonTier = 901;     // Loot Tier switch, left of Cancel
 
 		// ---- anchoring ---------------------------------------------------------
 		// The picker always opens at the same place so it pairs predictably with the
@@ -274,6 +275,18 @@ namespace Server.Items
 			// same spacing the pager and the header row use.
 			AddPage( 0 );
 
+			// ---- Loot Tier switch, on the free line left of Cancel. Off means the item
+			// is left out of the tier display: no tier line, no combined rank line, no
+			// tier name tint and no tier label hue. Class-exempt uniques (quest rewards)
+			// are already outside it, so the switch reports that instead of flipping.
+			bool tierExempt = m_Item is ILootTierExempt;
+			bool tierHidden = !tierExempt && TransmogrifyRegistry.IsTierHidden( m_Item );
+			string tierLabel = tierExempt ? "Loot Tier: N/A" : ( tierHidden ? "Loot Tier: Off" : "Loot Tier: On" );
+			string tierHue = tierExempt ? "#9FB0BD" : ( tierHidden ? "#FFFF66" : "#B0C4DE" );
+
+			AddButton( 20, 562, 0xFA5, 0xFA7, ButtonTier, GumpButtonType.Reply, 0 );
+			AddHtml( 44, 564, 146, 20, Text( tierHue, tierLabel ), false, false );
+
 			AddButton( 194, 562, 0xFB1, 0xFB2, 0, GumpButtonType.Reply, 0 );
 			AddHtml( 224, 564, 60, 20, Text( "#FFFFFF", "Cancel" ), false, false );
 
@@ -422,6 +435,35 @@ namespace Server.Items
 			}
 
 			List<TransmogrifyOption> options = TransmogrifyCatalog.OptionsFor( m_Item );
+
+			if ( button == ButtonTier )
+			{
+				// Per-item opt-out from the loot tier display. Free and reversible, it
+				// only affects what the tooltip shows; the item keeps its stats, art,
+				// hue and slot. Class-exempt uniques cannot be switched back on.
+				if ( m_Item is ILootTierExempt )
+				{
+					from.SendMessage( "That item is already outside the loot tier system." );
+					Reopen( from, m_Selected, m_Page, m_ShowGear, m_Revert );
+					return;
+				}
+
+				bool hidden = !TransmogrifyRegistry.IsTierHidden( m_Item );
+
+				TransmogrifyRegistry.SetTierHidden( m_Item, hidden );
+
+				m_Item.InvalidateProperties();
+
+				// Re-send this item's tooltip so the change shows without relogging.
+				VendorValue.RefreshTooltip( from, m_Item );
+
+				from.SendMessage( hidden
+					? "Loot tiers are now hidden on that item."
+					: "Loot tiers are shown on that item again." );
+
+				Reopen( from, m_Selected, m_Page, m_ShowGear, m_Revert );
+				return;
+			}
 
 			if ( button == ButtonGear )
 			{

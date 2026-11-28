@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Server.Items;
 using Server.Mobiles;
 
@@ -16,6 +17,15 @@ namespace Server
 		Ancient,
 		Primal,
 		Artefact
+	}
+
+	// Hand-authored uniques — quest rewards, assembled relics and the like — are
+	// not rolled loot, so they stay outside the tier system entirely: no tier
+	// line, no combined rank line, no tier name tint and no tier label hue.
+	// Script item classes opt out by implementing this marker (the same way
+	// IRelic marks relics), which keeps the decision with the item itself.
+	public interface ILootTierExempt
+	{
 	}
 
 	// Ranks equipment by a power estimate and adds a coloured tier line where the
@@ -41,17 +51,27 @@ namespace Server
 		[ThreadStatic]
 		private static Mobile m_Viewer;
 
+		// Per-tooltip memo for GetTier. The power estimate walks every property of
+		// the item, and one tooltip build asks for the tier from up to four places
+		// (header hue, coloured name, tier line, rank summary), so the answer is
+		// computed once per item per build. Cleared with the display session; calls
+		// made outside a session always compute.
+		[ThreadStatic]
+		private static Dictionary<Item, LootTier> m_TierCache;
+
 		// The per-player OPL build sets the viewer, so the tier line and name tint
 		// follow that player's preference. Cached shared property lists are built
 		// with no viewer and stay neutral (normal name, no tier line).
 		public static void BeginDisplay( Mobile viewer )
 		{
 			m_Viewer = viewer;
+			m_TierCache = null;
 		}
 
 		public static void EndDisplay()
 		{
 			m_Viewer = null;
+			m_TierCache = null;
 		}
 
 		public static bool IsDisplayEnabled( Mobile m )
@@ -76,6 +96,12 @@ namespace Server
 			if ( IsArtefact( item ) )
 				return;
 
+			// Every ranked equipment type prints the combined "Rare Valorite
+			// Longsword" line just above Worth instead (AppendRankSummary), so it
+			// must not also get this line up here.
+			if ( PrintsRankSummary( item ) )
+				return;
+
 			LootTier tier = GetTier( item );
 
 			if ( tier == LootTier.None )
@@ -84,9 +110,174 @@ namespace Server
 			list.Add( 1072172, "{0}\t{1}", m_Hues[(int)tier], m_Names[(int)tier] );
 		}
 
+		// Combined "Rare Valorite Longsword" line: tier, material and item name on
+		// one line, in the tier colour, printed immediately above the Worth row
+		// (VendorValue.SendPropertiesTo calls this after the stat block).
+		public static void AppendRankSummary( Item item, ObjectPropertyList list )
+		{
+			if ( !IsDisplayVisible() || item == null || item.Deleted )
+				return;
+
+			// Only real equipment prints the combined line. Identifier wrappers
+			// (NotIdentified) inherit the wrapped item's tier but are not equipment,
+			// so they keep the single plain tier line instead of a second
+			// "Magic Uncommon Item" style line next to it.
+			if ( !PrintsRankSummary( item ) )
+				return;
+
+			if ( item.Amount > 1 || IsArtefact( item ) )
+				return;
+
+			LootTier tier = GetTier( item );
+
+			if ( tier == LootTier.None )
+				return;
+
+			// Item type only: the class's own Name (e.g. "bearskin cap", "quiver"),
+			// never the generated name in ColorText1 and not the tiledata label
+			// (shared/custom art resolves to things like "bear mask").
+			string name = item.Name;
+
+			if ( !HasText( name ) )
+				name = CliLocTable.Lookup( item.LabelNumber );
+
+			// Without usable text the line would read "Common " (a tier with no
+			// noun), so print nothing at all rather than a fragment.
+			if ( !HasText( name ) )
+				return;
+
+			string line = m_Names[(int)tier];
+			string material = GetMaterialWord( item );
+
+			if ( material != null )
+				line = line + " " + TitleCase( material );
+
+			line = line + " " + TitleCase( name );
+
+			list.Add( 1072172, "{0}\t{1}", m_Hues[(int)tier], line );
+		}
+
+		// Every equipment type ItemRank ranks prints the combined line: weapons
+		// (including bows), armour and shields, clothing (including hats), trinkets
+		// (jewellery), instruments, quivers and spellbooks.
+		private static bool PrintsRankSummary( Item item )
+		{
+			return item is BaseWeapon || item is BaseArmor || item is BaseClothing || item is BaseTrinket
+				|| item is BaseInstrument || item is BaseQuiver || item is Spellbook;
+		}
+
+		// Exempt items stay outside the tier system completely: no tier line, no
+		// combined rank line, no tier name tint, no tier label hue. Two ways in - a
+		// class marker (quest rewards and other hand-authored uniques, see
+		// ILootTierExempt) and the per-item Loot Tier switch in the Transmogrify picker,
+		// which the player can flip for any single item.
+		public static bool IsTierExempt( Item item )
+		{
+			if ( item == null || item.Deleted )
+				return true;
+
+			return item is ILootTierExempt || TransmogrifyRegistry.IsTierHidden( item );
+		}
+
+		// True when AppendRankSummary will actually print its line for this item and
+		// viewer. Used to suppress other lines that repeat what the rank line now
+		// carries (e.g. a spellbook's authored "<material> Bound" note).
+		public static bool ShowsRankSummary( Item item )
+		{
+			return IsDisplayVisible()
+				&& item != null && !item.Deleted
+				&& item.Amount <= 1
+				&& PrintsRankSummary( item )
+				&& !IsArtefact( item )
+				&& GetTier( item ) != LootTier.None;
+		}
+
+		private static string GetMaterialWord( Item item )
+		{
+			if ( !PrintsRankSummary( item ) )
+				return null;
+
+			// Always report the item's own material. A secondary material
+			// (SubResource) is deliberately ignored here and never gets its own
+			// tooltip line, so it must not suppress the real one either.
+			int cliloc = CraftResources.GetClilocLowerCaseName( item.Resource );
+
+			if ( cliloc <= 0 )
+				return null;
+
+			string word = CliLocTable.Lookup( cliloc );
+
+			if ( !HasText( word ) )
+				return null;
+
+			// Spellbooks read "<material> Bound" (the phrase their old ColorText3
+			// line carried), so it lives in the rank line instead.
+			if ( item is Spellbook )
+				word = word + " bound";
+
+			return word;
+		}
+
+		// CliLocTable.Lookup returns an empty string for some custom/shared art and
+		// item.Name can be blanked by renaming scripts, so blank text counts as
+		// missing instead of producing "Common " or an empty header line.
+		private static bool HasText( string text )
+		{
+			return text != null && text.Trim().Length > 0;
+		}
+
+		private static string TitleCase( string text )
+		{
+			if ( String.IsNullOrEmpty( text ) )
+				return text;
+
+			char[] chars = text.ToCharArray();
+			bool start = true;
+
+			for ( int i = 0; i < chars.Length; ++i )
+			{
+				if ( Char.IsWhiteSpace( chars[i] ) )
+					start = true;
+				else if ( start )
+				{
+					chars[i] = Char.ToUpper( chars[i] );
+					start = false;
+				}
+			}
+
+			return new string( chars );
+		}
+
 		public static LootTier GetTier( Item item )
 		{
 			if ( item == null || item.Deleted )
+				return LootTier.None;
+
+			// Outside a tooltip build there is nothing to share, so just compute.
+			if ( m_Viewer == null )
+				return CalculateTier( item );
+
+			Dictionary<Item, LootTier> cache = m_TierCache;
+
+			if ( cache == null )
+				cache = m_TierCache = new Dictionary<Item, LootTier>( 4 );
+
+			LootTier tier;
+
+			if ( !cache.TryGetValue( item, out tier ) )
+			{
+				tier = CalculateTier( item );
+				cache[item] = tier;
+			}
+
+			return tier;
+		}
+
+		private static LootTier CalculateTier( Item item )
+		{
+			// Quest rewards, other hand-authored uniques and items the picker's Loot
+			// Tier switch has been turned off for are never ranked.
+			if ( IsTierExempt( item ) )
 				return LootTier.None;
 
 			NotIdentified unknown = item as NotIdentified;
@@ -169,10 +360,19 @@ namespace Server
 		// Returns false when the item is not ranked, so the normal name path runs.
 		public static bool TryAppendColoredName( Item item, ObjectPropertyList list )
 		{
-			if ( !IsDisplayVisible() )
+			if ( item == null || item.Amount > 1 )
 				return false;
 
-			if ( item == null || item.Amount > 1 )
+			// An authored/generated name (ColorText1) is already the header — Item.AddNameProperties
+			// prints it, tinted by GetNameHue when tiers are on — so report the name as handled
+			// without emitting, ranked or not. Without this, unidentified/coin-priced loot cloaks
+			// (GetTier == None) fell through and printed a second, material-qualified name line
+			// ("furry cloak") beneath the generated one. Blank text is not a header (see
+			// Item.AddNameProperties), so it does not count here either.
+			if ( HasText( item.ColorText1 ) )
+				return true;
+
+			if ( !IsDisplayVisible() )
 				return false;
 
 			LootTier tier = GetTier( item );
@@ -186,7 +386,6 @@ namespace Server
 		private static bool TryAppendName( Item item, ObjectPropertyList list, string hue )
 		{
 			string name = item.Name;
-			string material = null;
 			bool exceptional = false;
 
 			if ( item is BaseArmor && ( (BaseArmor)item ).Quality == ArmorQuality.Exceptional )
@@ -194,23 +393,17 @@ namespace Server
 			else if ( item is BaseTrinket && ( (BaseTrinket)item ).Quality == TrinketQuality.Exceptional )
 				exceptional = true;
 
-			if ( ( item is BaseWeapon || item is BaseArmor || item is BaseClothing || item is BaseTrinket || item is BaseInstrument )
-				&& CraftResources.GetClilocLowerCaseName( item.Resource ) > 0 && item.SubResource == CraftResource.None )
-			{
-				material = CliLocTable.Lookup( CraftResources.GetClilocLowerCaseName( item.Resource ) );
-			}
-
-			if ( name == null )
+			if ( !HasText( name ) )
 				name = CliLocTable.Lookup( item.LabelNumber );
 
 			// Without resolved text we cannot compose the name safely; fall back to
-			// the normal naming path instead of showing raw cliloc tokens.
-			if ( name == null )
+			// the normal naming path instead of showing raw cliloc tokens or a
+			// blank header line.
+			if ( !HasText( name ) )
 				return false;
 
-			if ( material != null )
-				name = material + " " + name;
-
+			// The header is now just the item's own name (plus the exceptional prefix);
+			// the material word lives only on the combined rank line above Worth.
 			if ( exceptional )
 				name = "exceptional " + name;
 
@@ -240,6 +433,11 @@ namespace Server
 		public static int GetPower( Item item )
 		{
 			if ( item == null || item.Deleted )
+				return -1;
+
+			// Hand-authored uniques and items opted out in the Transmogrify picker are
+			// never priced or ranked by the tier system.
+			if ( IsTierExempt( item ) )
 				return -1;
 
 			// Unidentified loot is a locked NotIdentified container around the real

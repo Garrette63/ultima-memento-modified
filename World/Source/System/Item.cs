@@ -1731,6 +1731,14 @@ namespace Server
 			}
 		}
 
+		// True for null, empty and whitespace-only header text. Authoring scripts and
+		// the loot namer can leave a blank value behind; printing it would put an
+		// empty line in the tooltip header.
+		private static bool IsBlankText( string text )
+		{
+			return text == null || text.Trim().Length == 0;
+		}
+
 		/// <summary>
 		/// Overridable. Adds header properties. By default, this invokes <see cref="AddNameProperty" />, <see cref="AddBlessedForProperty" /> (if applicable), and <see cref="AddLootTypeProperty" /> (if <see cref="DisplayLootType" />).
 		/// </summary>
@@ -1754,13 +1762,19 @@ namespace Server
 
 			string nameHue = InvokeNameHue( this );
 
-			if ( ColorText1 != null )
+			// Blank authored text (an empty or whitespace-only ColorText1/2) is treated
+			// as absent: printing it puts an empty line in the tooltip header, and it
+			// would also suppress the normal name line below.
+			bool hasCaption = !IsBlankText( ColorText1 );
+			bool hasCaption2 = !IsBlankText( ColorText2 );
+
+			if ( hasCaption )
 				list.Add( 1072171, "{0}\t{1}", nameHue ?? CHue1, ColorText1 );
 
-			if ( ColorText2 != null )
+			if ( hasCaption2 )
 				list.Add( 1072172, "{0}\t{1}", nameHue ?? CHue2, ColorText2 );
 
-			if ( ColorText1 == null || ( !IsStandardResource( Resource ) && Catalog != Catalogs.Book && Catalog != Catalogs.Trinket ) )
+			if ( !hasCaption || ( !IsStandardResource( Resource ) && Catalog != Catalogs.Book && Catalog != Catalogs.Trinket ) )
 				AddNameProperty( list );
 
 			if ( CoinPrice > 0 && NotIdentified && Movable )
@@ -1848,8 +1862,10 @@ namespace Server
 			if ( QuestItem )
 				AddQuestItemProperty( list );
 
-			if ( SubResource != CraftResource.None )
-				list.Add( 1072041, "{0}", SubName );
+			// A secondary material ("SubResource") used to print cliloc 1072041 here,
+			// which renders as "<material> Type Material" beneath the item name. The
+			// rank line above Worth is now the single place material is reported, so
+			// this line is suppressed (the sub-resource still colours the item).
 
 			AppendChildNameProperties( list );
 		}

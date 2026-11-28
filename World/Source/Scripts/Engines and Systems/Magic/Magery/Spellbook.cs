@@ -1069,6 +1069,7 @@ namespace Server.Items
 
 			base.AddResistanceProperties( list );
 
+			// Spellbooks equip on the trinket layer, so the slot line is kept.
 			if ( Layer == Layer.Trinket )
 				list.Add( 1061182, EquipLayerName( Layer ) );
 

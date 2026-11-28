@@ -246,6 +246,23 @@ namespace Server.Items
 			}
 		}
 
+		// Container.AddNameProperty bypasses the ItemRank hook, so quivers opt in
+		// explicitly to get the same tier-coloured header as other equipment.
+		public override void AddNameProperty( ObjectPropertyList list )
+		{
+			// A generated name (ColorText1, set by RandomThings) is already printed as
+			// the header by Item.AddNameProperties; printing the container name here
+			// would add a second, default name line beneath it. Blank text is not a
+			// header (Item.AddNameProperties skips it), so it falls through.
+			if ( ColorText1 != null && ColorText1.Trim().Length > 0 )
+				return;
+
+			if ( ItemRank.TryAppendColoredName( this, list ) )
+				return;
+
+			base.AddNameProperty( list );
+		}
+
 		public override void GetProperties( ObjectPropertyList list )
 		{
 			base.GetProperties( list );
@@ -368,6 +385,8 @@ namespace Server.Items
 			if ( (prop = m_Attributes.WeaponSpeed) != 0 )
 				list.Add( 1060486, prop.ToString() ); // swing speed increase ~1_val~%
 
+			// "Equipment: Cloak" — quivers sit on the cloak layer, the slot the
+			// tooltip has always reported for them.
 			list.Add( 1061182, EquipLayerName( Layer ) );
 
 			if ( (prop = m_LowerAmmoCost) > 0 )
