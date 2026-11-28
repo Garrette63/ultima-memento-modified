@@ -49,7 +49,12 @@ namespace Server.Misc
 		private static readonly TimeSpan PullTimeout = TimeSpan.FromMinutes( 5.0 );
 		private static readonly TimeSpan CompileTimeout = TimeSpan.FromMinutes( 15.0 );
 		private static readonly TimeSpan RestartDelay = TimeSpan.FromSeconds( 5.0 );
-		private static readonly TimeSpan ReplaceDelay = TimeSpan.FromSeconds( 3.0 );
+		private static readonly TimeSpan ReplaceDelay = TimeSpan.FromSeconds( 2.0 );
+
+		// If HandleClosed() (run inline by Core.Kill) is still going after this long, exit anyway so
+		// the listening socket is released and the replacement can bind.
+		private static readonly TimeSpan ShutdownWatchdog = TimeSpan.FromSeconds( 20.0 );
+		private const int ReplacementWaitSeconds = 90;
 		private static readonly TimeSpan BuildDelay = TimeSpan.FromSeconds( 60.0 );
 		private static readonly TimeSpan RecentBuildWindow = TimeSpan.FromMinutes( 5.0 );
 		private static readonly TimeSpan StaleMarkerAge = TimeSpan.FromDays( 1.0 );
@@ -411,6 +416,15 @@ namespace Server.Misc
 			Console.WriteLine( "[UpdateServer] Restarting the server..." );
 			Log( "Restarting the server." );
 
+			// Core.Kill() runs HandleClosed() inline and that waits for any in-flight world write.  If
+			// it wedges, the old process keeps the listen socket open but stops servicing it: players
+			// hang at "authenticating" and the replacement prints "Listener Failed: … (In Use)" and
+			// then runs with no listener at all.  Take the process down regardless.
+			Thread watchdog = new Thread( new ThreadStart( ForceExitIfShutdownStalls ) );
+
+			watchdog.IsBackground = true;
+			watchdog.Start();
+
 			try
 			{
 				Core.Kill( false );
@@ -426,6 +440,31 @@ namespace Server.Misc
 			Environment.Exit( 0 );
 		}
 
+		/// <summary>
+		/// Last-resort exit used while shutting down for a restart: if HandleClosed() is still running
+		/// after the watchdog period, terminate anyway so the listening socket is freed for the
+		/// replacement.  The world was already saved before the restart was scheduled.
+		/// </summary>
+		private static void ForceExitIfShutdownStalls()
+		{
+			try
+			{
+				Thread.Sleep( (int)ShutdownWatchdog.TotalMilliseconds );
+
+				string message = string.Format(
+					"Shutdown was still running after {0} seconds; forcing the process to exit so the replacement can bind.",
+					(int)ShutdownWatchdog.TotalSeconds );
+
+				Console.WriteLine( "[UpdateServer] {0}", message );
+				Log( message );
+
+				Environment.Exit( 0 );
+			}
+			catch
+			{
+			}
+		}
+
 		private static void StartReplacement()
 		{
 			if ( !IsUnixHost() )
@@ -437,14 +476,46 @@ namespace Server.Misc
 			// Unix: an mcs-built .exe is a Windows PE image, so it is normally started through Mono
 			// (`mono WorldLinux.exe`).  Reproduce the exact command line this process was started
 			// with (from /proc/self/cmdline) and let a detached shell start it once we are gone.
-			List<string> command = GetUnixRestartCommand();
+			ProcessStartInfo psi = new ProcessStartInfo();
+
+			psi.FileName = "/bin/sh";
+			psi.Arguments = "-c " + Quote( BuildUnixRestartCommand( GetWorldDirectory(), GetUnixRestartCommand(), Process.GetCurrentProcess().Id ) );
+			psi.WorkingDirectory = GetWorldDirectory();
+			psi.UseShellExecute = false;
+			psi.CreateNoWindow = true;
+
+			Process.Start( psi );
+		}
+
+		/// <summary>
+		/// Builds the detached shell command that starts the replacement once this process is gone (or
+		/// has become a zombie, which no longer holds the socket).  Progress is appended to
+		/// Data/Logs/UpdateServer-restart.log so a stuck restart is diagnosable.  Public and free of
+		/// side effects so it can be exercised by a harness.
+		/// </summary>
+		public static string BuildUnixRestartCommand( string worldDirectory, List<string> command, int pid )
+		{
+			string log = Quote( "Data/Logs/UpdateServer-restart.log" );
 
 			StringBuilder sb = new StringBuilder();
 
 			sb.Append( "sleep " );
 			sb.Append( (int)ReplaceDelay.TotalSeconds );
+			sb.Append( "; echo \"$(date '+%F %T') wrapper: waiting for pid " );
+			sb.Append( pid );
+			sb.Append( "\" >> " );
+			sb.Append( log );
+			sb.Append( "; i=0; while kill -0 " );
+			sb.Append( pid );
+			sb.Append( " 2>/dev/null && [ $i -lt " );
+			sb.Append( ReplacementWaitSeconds );
+			sb.Append( " ]; do st=$(sed -n 's/.*) \\(.\\).*/\\1/p' /proc/" );
+			sb.Append( pid );
+			sb.Append( "/stat 2>/dev/null); [ \"$st\" = Z ] && break; i=$((i+1)); sleep 1; done" );
+			sb.Append( "; echo \"$(date '+%F %T') wrapper: waited $i s, starting the server\" >> " );
+			sb.Append( log );
 			sb.Append( "; cd " );
-			sb.Append( Quote( GetWorldDirectory() ) );
+			sb.Append( Quote( worldDirectory ) );
 			sb.Append( " && exec" );
 
 			for ( int i = 0; i < command.Count; ++i )
@@ -453,15 +524,7 @@ namespace Server.Misc
 				sb.Append( Quote( command[i] ) );
 			}
 
-			ProcessStartInfo psi = new ProcessStartInfo();
-
-			psi.FileName = "/bin/sh";
-			psi.Arguments = "-c " + Quote( sb.ToString() );
-			psi.WorkingDirectory = GetWorldDirectory();
-			psi.UseShellExecute = false;
-			psi.CreateNoWindow = true;
-
-			Process.Start( psi );
+			return sb.ToString();
 		}
 
 		private static void StartWindowsReplacement()
@@ -474,7 +537,7 @@ namespace Server.Misc
 			if ( !string.IsNullOrEmpty( dir ) && !Directory.Exists( dir ) )
 				Directory.CreateDirectory( dir );
 
-			File.WriteAllText( script, BuildWindowsRestartScript( world, Core.Arguments ) );
+			File.WriteAllText( script, BuildWindowsRestartScript( world, Core.Arguments, Process.GetCurrentProcess().Id ) );
 
 			ProcessStartInfo psi = new ProcessStartInfo();
 
@@ -488,13 +551,15 @@ namespace Server.Misc
 		}
 
 		/// <summary>
-		/// Builds the .bat that finishes a Windows update: wait for this server to exit, swap in the
-		/// freshly compiled World.exe (if the core build produced one), then start the shard again.
-		/// Kept public and free of side effects so it can be exercised by a harness.
+		/// Builds the .bat that finishes a Windows update: wait for this server process to disappear
+		/// (so the listen socket is free), swap in the freshly compiled World.exe if the core build
+		/// produced one, then start the shard again.  Progress is appended to
+		/// Data\Logs\UpdateServer-restart.log.  Kept public and side-effect free for a harness.
 		/// </summary>
-		public static string BuildWindowsRestartScript( string worldDirectory, string arguments )
+		public static string BuildWindowsRestartScript( string worldDirectory, string arguments, int pid )
 		{
 			string args = ( arguments == null ? "" : arguments.Trim() );
+			string log = "Data\\Logs\\UpdateServer-restart.log";
 
 			StringBuilder sb = new StringBuilder();
 
@@ -503,15 +568,26 @@ namespace Server.Misc
 			sb.AppendLine( "REM freshly compiled World.exe (when one was built) and starts the shard again." );
 			sb.AppendLine( "ping -n 4 127.0.0.1 >NUL" );
 			sb.AppendLine( "cd /d \"" + worldDirectory + "\"" );
+			sb.AppendLine( "echo %DATE% %TIME% wrapper: waiting for pid " + pid + " >> \"" + log + "\"" );
 			sb.AppendLine( "set TRIES=0" );
+			sb.AppendLine( ":waitpid" );
+			sb.AppendLine( "tasklist /FI \"PID eq " + pid + "\" 2>NUL | find /I \"World.exe\" >NUL" );
+			sb.AppendLine( "if errorlevel 1 goto swap" );
+			sb.AppendLine( "set /a TRIES+=1" );
+			sb.AppendLine( "if %TRIES% GEQ " + ReplacementWaitSeconds + " goto swap" );
+			sb.AppendLine( "ping -n 2 127.0.0.1 >NUL" );
+			sb.AppendLine( "goto waitpid" );
 			sb.AppendLine( ":swap" );
+			sb.AppendLine( "echo %DATE% %TIME% wrapper: old pid gone, starting the server >> \"" + log + "\"" );
+			sb.AppendLine( "set TRIES=0" );
+			sb.AppendLine( ":staged" );
 			sb.AppendLine( "if not exist \"" + WindowsStagingFile + "\" goto launch" );
 			sb.AppendLine( "move /y \"" + WindowsStagingFile + "\" \"World.exe\" >NUL 2>&1" );
 			sb.AppendLine( "if not exist \"" + WindowsStagingFile + "\" goto launch" );
 			sb.AppendLine( "set /a TRIES+=1" );
 			sb.AppendLine( "if %TRIES% GEQ 10 goto launch" );
 			sb.AppendLine( "ping -n 2 127.0.0.1 >NUL" );
-			sb.AppendLine( "goto swap" );
+			sb.AppendLine( "goto staged" );
 			sb.AppendLine( ":launch" );
 
 			if ( args.Length == 0 )

@@ -9,7 +9,7 @@ This document tracks every file created or edited for the Memento Coin / Artefac
 Every source change leaves two trails:
 
 - **Back up first.** Copy the file *before* editing it into `Backups/` (git-ignored) as `<OriginalFileName>.<YYYY-MM-DD-HHMMSS>.bak` — e.g. `Backups/ResourceMods.cs.2026-11-15-135748.bak`. One backup per editing session, and the numbered entry names it (`Backed up as …`).
-- **Record the change.** Add the next numbered entry to `## Change History (newest last)` (bold one-line summary, indented `-` detail bullets, compile result at the end) and update the `## Files Created` / `## Files Edited` tables plus the matching `## Current Behaviour` section when behaviour changes. The last entry is **270**, so the next entry is **271**.
+- **Record the change.** Add the next numbered entry to `## Change History (newest last)` (bold one-line summary, indented `-` detail bullets, compile result at the end) and update the `## Files Created` / `## Files Edited` tables plus the matching `## Current Behaviour` section when behaviour changes. The last entry is **271**, so the next entry is **272**.
 - **Never leave a file without a rollback point.** If an edit ever happens before its backup is taken, snapshot the file immediately afterwards anyway (same naming), note it in the entry, and refresh the snapshot before the next edit.
 
 Paths in the tables are relative to the `World` folder — `World/` in this repository, which mirrors the older standalone copy at `/home/Feesh/World` the tables were first written against.
@@ -1476,6 +1476,14 @@ No other files were modified.
   - **Fix:** the line is back in all four classes, in its former position (after the durability bonus, before the density/durability rows), for worn and carried items alike.
   - **Verified** headlessly: StuddedChest → `Chest` (identical loose and worn), RangerChest → `Chest`, PlateGloves → `Gloves`, LeatherCap → `Helm`, FancyRobe → `Robe`, Cloak → `Cloak`, BodySash → `Shirt`, ThighBoots → `Boots`, JewelryRing → `Ring`, JewelryNecklace → `Neck`, JewelryBracelet → `Wrist`, JewelryEarrings → `Ears`, BaseQuiver and MagicQuiver → `Cloak` (the layer quivers occupy), Lute and Spellbook → `Trinket`, Longsword → `Right Hand` and Bow → `Both Hands` (unchanged).
   - Compile: core 7 warnings, scripts 14, **zero errors**.
+
+271. **Re-applied the restart hardening after a revert — the Linux shard hit the same "Listener Failed (In Use)" + "verifying account" stall** — edited `Source/Scripts/System/Misc/UpdateServer.cs`.
+  - **What happened:** `[UpdateServer` on Linux restarted with the **pre-fix** restart code. `git log` for the file shows `e6590a1 Server Update patch` followed by `5a10fc4 Revert "Server Update patch"`, and the working copy contained none of the watchdog / PID-wait code (`ForceExitIfShutdownStalls`, `waitpid`, `kill -0` all absent) — the uncommitted fix from #269 was discarded by that revert before it was committed. The Windows argument-quoting fix (#264) survived.
+  - **Symptom chain (as in #269):** `Core.Kill()` runs `HandleClosed()` inline, which waits on any in-flight world write; if it stalls, the old process keeps the listen socket open but stops servicing it, so clients hang at **verifying / authenticating account**. The replacement starts on a fixed 3 s timer, hits the in-use error, and `Listener.Bind()` only prints `Listener Failed: … (In Use)` and returns null — so it keeps running with no listener at all.
+  - **Re-applied:** the 20 s `ShutdownWatchdog` (forced `Environment.Exit(0)` before `Core.Kill`), the Unix wrapper `sleep 2; while kill -0 <pid> …` loop (up to 90 s, with a `/proc/<pid>/stat` zombie check), the Windows `:waitpid` loop, and both wrappers now append their own timeline to `Data/Logs/UpdateServer-restart.log` (`wrapper: waiting for pid …` / `wrapper: waited N s, starting the server`).
+  - **Verified:** harness with a stand-in process living 6 s → the wrapper's `exec` fired after **6.1 s** with the old PID already gone, and the log recorded `wrapper: waiting for pid …` + `wrapper: waited 4 s, starting the server`. Generated Windows wrapper re-checked (`:waitpid` → `:swap` → `:staged` → `:launch`, arguments preserved). Scripts `mcs` → **0 errors, 6507 warnings**.
+  - **Note:** a running shard only picks this up after a **restart** (scripts compile at startup), and uncommitted fixes are one `git checkout`/`revert` away from vanishing — these two files were staged immediately after this entry was written.
+  - **Backups:** `Backups/UpdateServer.cs.2026-11-28-150144.bak` and `Backups/Memento_System_Changes.md.2026-11-28-150144.bak`.
 
 ---
 
