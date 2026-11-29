@@ -1274,6 +1274,7 @@ namespace Server.Misc
 		// validation below repeats the result as speech the owner can hear.
 		public const string HenchmanNoSkill = "I don't have the skills to use that.";
 		public const string HenchmanAttunedElsewhere = "That's attuned to someone else.";
+		public const string HenchmanNoUse = "I have no use for that.";
 
 		public static bool CanSpendHenchmanPoints( Item item, Mobile from )
 		{
@@ -1312,11 +1313,6 @@ namespace Server.Misc
 			if ( instrument != null )
 				return henchman.Skills[SkillName.Musicianship].Base >= 30;
 
-			// A magic rune bag is a full caster's focus; a human henchman
-			// never uses one, whether or not the bag currently holds magic.
-			if ( item is MagicRuneBag )
-				return false;
-
 			return true;
 		}
 
@@ -1344,6 +1340,12 @@ namespace Server.Misc
 			if ( IsPlayerBoundTrinket( item ) )
 			{
 				henchman.Say( HenchmanAttunedElsewhere );
+				return false;
+			}
+
+			if ( item is MagicRuneBag )
+			{
+				henchman.Say( HenchmanNoUse );
 				return false;
 			}
 

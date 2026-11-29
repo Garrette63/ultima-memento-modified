@@ -237,6 +237,59 @@ namespace Server.Mobiles
 					AddItem( Arty );
 				}
 			}
+			else // REPEAT KILL: RELIC CHEST AT THE OTHER BOSSES' 1-IN-5 RATE, PLUS THE SAME 1-IN-10 ARTIFACT AS THE FIRST KILL
+			{
+				PlayerMobile killer = MobileUtilities.TryGetKillingPlayer( this );
+
+				if ( killer != null )
+				{
+					int killerLuck = MobileUtilities.GetLuckFromKiller( this );
+
+					if ( GetPlayerInfo.LuckyKiller( killerLuck ) && Utility.RandomMinMax( 1, 5 ) == 1 )
+					{
+						Server.Misc.PlayerSettings.SetSpecialsKilled( killer, "TitanStratos", true );
+						ManualOfItems book = new ManualOfItems();
+							book.Hue = RewardColor;
+							book.ItemID = 0x1A97;
+							book.Name = "Chest of Air Titan Relics";
+							book.m_Charges = 1;
+							book.m_Skill_1 = 0;
+							book.m_Skill_2 = 0;
+							book.m_Skill_3 = 0;
+							book.m_Skill_4 = 0;
+							book.m_Skill_5 = 0;
+							book.m_Value_1 = 0.0;
+							book.m_Value_2 = 0.0;
+							book.m_Value_3 = 0.0;
+							book.m_Value_4 = 0.0;
+							book.m_Value_5 = 0.0;
+							book.m_Slayer_1 = 5;
+							book.m_Slayer_2 = 0;
+							book.m_Owner = killer;
+							book.m_Extra = "of the Sky";
+							book.m_FromWho = "Taken from Stratos";
+							book.m_HowGiven = "Acquired by";
+							book.m_Points = 300;
+							book.m_Hue = RewardColor;
+							killer.AddToBackpack( book );
+
+						killer.SendMessage( "An item has appeared in your backpack!" );
+					}
+
+					// SAME 1-IN-10 ARTIFACT CHANCE AS THE FIRST KILL
+					if ( GetPlayerInfo.LuckyKiller( killer.Luck ) && Utility.RandomMinMax( 1, 10 ) == 1 )
+					{
+						Item Arty = new Artifact_BootsofStratos();
+						switch( Utility.RandomMinMax( 0, 3 ) )
+						{
+							case 1: Arty.Delete(); Arty = new Artifact_RobeofStratos(); break;
+							case 2: Arty.Delete(); Arty = new Artifact_MantleofStratos(); break;
+							case 3: Arty.Delete(); Arty = new Artifact_StratosManual(); break;
+						}
+						AddItem( Arty );
+					}
+				}
+			}
 			return base.OnBeforeDeath();
 		}
 
