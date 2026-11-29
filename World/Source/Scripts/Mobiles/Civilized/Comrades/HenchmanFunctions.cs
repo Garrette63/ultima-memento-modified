@@ -1312,9 +1312,10 @@ namespace Server.Misc
 			if ( instrument != null )
 				return henchman.Skills[SkillName.Musicianship].Base >= 30;
 
-			MagicRuneBag runeBag = item as MagicRuneBag;
-			if ( runeBag != null )
-				return runeBag.Enchanted != MagicSpell.None;
+			// A magic rune bag is a full caster's focus; a human henchman
+			// never uses one, whether or not the bag currently holds magic.
+			if ( item is MagicRuneBag )
+				return false;
 
 			return true;
 		}
