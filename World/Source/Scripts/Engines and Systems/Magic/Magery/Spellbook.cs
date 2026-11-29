@@ -499,101 +499,96 @@ namespace Server.Items
 		private ulong m_Content;
 		private int m_Count;
 
-		protected virtual bool CheckSpellbookEquipRequirements( Mobile from )
+		// Skill-only qualification for a spellbook, without messages. CanEquip
+		// and the henchman equipment validation share this so both agree on
+		// which school/level a book needs. Karma gates on the two knight books
+		// stay here because the item's own CanEquip treats them as part of the
+		// same requirement.
+		public virtual bool HasRequiredSkill( Mobile from )
+		{
+			if ( from == null )
+				return false;
+
+			if ( this is SongBook )
+				return from.Skills[SkillName.Musicianship].Base >= 30;
+
+			if ( this is NecromancerSpellbook )
+				return from.Skills[SkillName.Necromancy].Base >= 30;
+
+			if ( this is ElementalSpellbook )
+				return from.Skills[SkillName.Elementalism].Base >= 30;
+
+			if ( this is BookOfNinjitsu )
+				return from.Skills[SkillName.Ninjitsu].Base >= 30;
+
+			if ( this is BookOfBushido )
+				return from.Skills[SkillName.Bushido].Base >= 30;
+
+			if ( this is BookOfChivalry )
+				return from.Skills[SkillName.Knightship].Base >= 30 && from.Karma >= 0;
+
+			if ( this is DeathKnightSpellbook )
+				return from.Skills[SkillName.Knightship].Base >= 30 && from.Karma <= 0;
+
+			if ( this is MysticSpellbook )
+				return from.Skills[SkillName.Focus].Base >= 100 && from.Skills[SkillName.Meditation].Base >= 100;
+
+			if ( this is AncientSpellbook )
+				return from.Skills[SkillName.Magery].Base >= 30 || from.Skills[SkillName.Necromancy].Base >= 30;
+
+			if ( this is HolyManSpellbook || this is SythSpellbook || this is JediSpellbook )
+				return false;
+
+			return from.Skills[SkillName.Magery].Base >= 30;
+		}
+
+		private string GetSkillRequirementMessage()
 		{
 			if ( this is SongBook )
+				return "Your need at least a natural neophyte skill in musicianship to equip that!";
+
+			if ( this is NecromancerSpellbook )
+				return "Your need at least a natural neophyte skill in necromancy to equip that!";
+
+			if ( this is ElementalSpellbook )
+				return "Your need at least a natural neophyte skill in elementalism to equip that!";
+
+			if ( this is BookOfNinjitsu )
+				return "Your need at least a natural neophyte skill in ninjitsu to equip that!";
+
+			if ( this is BookOfBushido )
+				return "Your need at least a natural neophyte skill in bushido to equip that!";
+
+			if ( this is BookOfChivalry || this is DeathKnightSpellbook )
+				return "Your need at least a natural neophyte skill in knightship to equip that!";
+
+			if ( this is MysticSpellbook )
+				return "Your need at least a natural grandmaster skill in focus and meditation to equip that!";
+
+			if ( this is AncientSpellbook )
+				return "Your need at least a natural neophyte skill in magery or necromancy to equip that!";
+
+			return "Your need at least a natural neophyte skill in magery to equip that!";
+		}
+
+		protected virtual bool CheckSpellbookEquipRequirements( Mobile from )
+		{
+			// Ancient books are bound to their owner; the skill checks below
+			// still use the equipping mobile's own skills.
+			if ( this is AncientSpellbook && ((AncientSpellbook)this).Owner != from )
+				return false;
+
+			if ( this is HolyManSpellbook || this is SythSpellbook || this is JediSpellbook )
+				return false;
+
+			if ( !HasRequiredSkill( from ) )
 			{
-				if ( from.Skills[SkillName.Musicianship].Base < 30 )
-				{
-					from.SendMessage( "Your need at least a natural neophyte skill in musicianship to equip that!" );
-					return false;
-				}
-			}
-			else if ( this is NecromancerSpellbook )
-			{
-				if ( from.Skills[SkillName.Necromancy].Base < 30 )
-				{
-					from.SendMessage( "Your need at least a natural neophyte skill in necromancy to equip that!" );
-					return false;
-				}
-			}
-			else if ( this is ElementalSpellbook )
-			{
-				if ( from.Skills[SkillName.Elementalism].Base < 30 )
-				{
-					from.SendMessage( "Your need at least a natural neophyte skill in elementalism to equip that!" );
-					return false;
-				}
-				if ( !ElementalSpell.CanUseBook( this, from, true ) )
-					return false;
-			}
-			else if ( this is BookOfNinjitsu )
-			{
-				if ( from.Skills[SkillName.Ninjitsu].Base < 30 )
-				{
-					from.SendMessage( "Your need at least a natural neophyte skill in ninjitsu to equip that!" );
-					return false;
-				}
-			}
-			else if ( this is BookOfBushido )
-			{
-				if ( from.Skills[SkillName.Bushido].Base < 30 )
-				{
-					from.SendMessage( "Your need at least a natural neophyte skill in bushido to equip that!" );
-					return false;
-				}
-			}
-			else if ( this is BookOfChivalry )
-			{
-				if ( from.Skills[SkillName.Knightship].Base < 30 || from.Karma < 0 )
-				{
-					from.SendMessage( "Your need at least a natural neophyte skill in knightship to equip that!" );
-					return false;
-				}
-			}
-			else if ( this is DeathKnightSpellbook )
-			{
-				if ( from.Skills[SkillName.Knightship].Base < 30 || from.Karma > 0 )
-				{
-					from.SendMessage( "Your need at least a natural neophyte skill in knightship to equip that!" );
-					return false;
-				}
-			}
-			else if ( this is HolyManSpellbook )
-			{
+				from.SendMessage( GetSkillRequirementMessage() );
 				return false;
 			}
-			else if ( this is MysticSpellbook )
-			{
-				if ( from.Skills[SkillName.Focus].Base < 100 || from.Skills[SkillName.Meditation].Base < 100 )
-				{
-					from.SendMessage( "Your need at least a natural grandmaster skill in focus and meditation to equip that!" );
-					return false;
-				}
-			}
-			else if ( this is SythSpellbook )
-			{
+
+			if ( this is ElementalSpellbook && !ElementalSpell.CanUseBook( this, from, true ) )
 				return false;
-			}
-			else if ( this is JediSpellbook )
-			{
-				return false;
-			}
-			else if ( this is AncientSpellbook )
-			{
-				if ( ((AncientSpellbook)this).Owner != from )
-					return false;
-				if ( from.Skills[SkillName.Magery].Base < 30 && from.Skills[SkillName.Necromancy].Base < 30 )
-				{
-					from.SendMessage( "Your need at least a natural neophyte skill in magery or necromancy to equip that!" );
-					return false;
-				}
-			}
-			else if ( from.Skills[SkillName.Magery].Base < 30 )
-			{
-				from.SendMessage( "Your need at least a natural neophyte skill in magery to equip that!" );
-				return false;
-			}
 
 			return true;
 		}

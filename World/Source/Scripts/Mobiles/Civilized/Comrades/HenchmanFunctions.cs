@@ -1269,6 +1269,12 @@ namespace Server.Misc
 		// paperdoll access rules in CanUseHenchman.
 		public const string HenchmanPointsRefused = "You cannot spend the enchantment points on another person's henchman.";
 
+		// Trinket-slot items carry their own skill and attunement checks, but
+		// those checks speak to the henchman, which has no client. The
+		// validation below repeats the result as speech the owner can hear.
+		public const string HenchmanNoSkill = "I don't have the skills to use that.";
+		public const string HenchmanAttunedElsewhere = "That's attuned to someone else.";
+
 		public static bool CanSpendHenchmanPoints( Item item, Mobile from )
 		{
 			if ( item == null || item.Deleted || from == null || from.Deleted )
@@ -1284,6 +1290,35 @@ namespace Server.Misc
 			return from == bc.ControlMaster || ( from.AccessLevel >= AccessLevel.GameMaster && from.AccessLevel > holder.AccessLevel );
 		}
 
+		private static bool IsPlayerBoundTrinket( Item item )
+		{
+			return item is DeathKnightSpellbook
+				|| item is AncientSpellbook
+				|| item is HolySymbol
+				|| item is SavageTalisman
+				|| item is OldSwordTalisman
+				|| item is RuneOfVirtue
+				|| item is OrbOfTheAbyss
+				|| item is CodexWisdom;
+		}
+
+		private static bool MeetsTrinketSkillRequirements( Mobile henchman, Item item )
+		{
+			Spellbook spellbook = item as Spellbook;
+			if ( spellbook != null )
+				return spellbook.HasRequiredSkill( henchman );
+
+			BaseInstrument instrument = item as BaseInstrument;
+			if ( instrument != null )
+				return henchman.Skills[SkillName.Musicianship].Base >= 30;
+
+			MagicRuneBag runeBag = item as MagicRuneBag;
+			if ( runeBag != null )
+				return runeBag.Enchanted != MagicSpell.None;
+
+			return true;
+		}
+
 		public static bool ValidateHenchmanEquip( Mobile henchman, Item item )
 		{
 			m_HandToHandWarning = false;
@@ -1297,6 +1332,23 @@ namespace Server.Misc
 			if ( item.Nontransferable || item is Server.Engines.Avatar.IAvatarOnlyItem )
 			{
 				henchman.Say( "I cannot use that." );
+				return false;
+			}
+
+			// Spellbooks, instruments and the player-bound trinkets have
+			// their own CanEquip checks. Those messages are sent to the
+			// clientless henchman, so evaluate the same rules here and let
+			// the henchman say the refusal out loud. Player-bound items are
+			// always refused, even when the bound player owns the henchman.
+			if ( IsPlayerBoundTrinket( item ) )
+			{
+				henchman.Say( HenchmanAttunedElsewhere );
+				return false;
+			}
+
+			if ( item.Layer == Layer.Trinket && !MeetsTrinketSkillRequirements( henchman, item ) )
+			{
+				henchman.Say( HenchmanNoSkill );
 				return false;
 			}
 
