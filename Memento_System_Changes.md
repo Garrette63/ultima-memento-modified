@@ -162,6 +162,8 @@ Paths in the tables are relative to the `World` folder — `World/` in this repo
 | `Source/Scripts/Items/Trinkets/OldSwordTalisman.cs` | #292 briefly compared `Owner` with `HenchmanFunctions.GetEquipmentOwner`; #293 reverted that to the original `Owner != from`. See #292/#293. Backed up as `Backups/OldSwordTalisman.cs.2026-11-29-011553.bak` and `Backups/OldSwordTalisman.cs.2026-11-29-014316.bak`. |
 | `Source/Scripts/Items/Magical/RuneOfVirtue.cs` | #292 briefly compared `ItemOwner` with `HenchmanFunctions.GetEquipmentOwner`; #293 reverted that to the original `ItemOwner != from`. See #292/#293. Backed up as `Backups/RuneOfVirtue.cs.2026-11-29-011553.bak` and `Backups/RuneOfVirtue.cs.2026-11-29-014316.bak`. |
 | `Source/Scripts/Items/Special/OrbOfTheAbyss.cs` | #292 briefly compared `owner` with `HenchmanFunctions.GetEquipmentOwner`; #293 reverted that to the original `owner != from`. See #292/#293. Backed up as `Backups/OrbOfTheAbyss.cs.2026-11-29-011553.bak` and `Backups/OrbOfTheAbyss.cs.2026-11-29-014316.bak`. |
+| `Source/Scripts/Utilities/MobileUtilities.cs` | `GetLuckFromKiller` no longer halves the player's Luck when the killing blow resolves to the player through a pet, henchman, summon or provoked creature; it now always returns the owner's full `Luck` (the `player == null` → `0` guard is unchanged). This removes the "non-player kills use half luck" penalty for all **104** rare-drop call sites. See #296. Backed up as `Backups/MobileUtilities.cs.2026-11-29-133953.bak`. |
+| `Source/Scripts/System/Misc/ChangeLog.cs` | Added a 2.6.0 change line noting that rare-drop luck is no longer halved when a pet, henchman, summon or provoked creature lands the killing blow. See #296. Backed up as `Backups/ChangeLog.cs.2026-11-29-133953.bak`. |
 
 No other files were modified.
 
@@ -1568,6 +1570,13 @@ No other files were modified.
   - **Verified:** the full script tree (`Info/Scripts` + `Source/Scripts`, 5,000+ files) compiled with `csc` against `Assemblies.cfg` + `World.exe` — **0 errors, 11 warnings**, none in the edited files (confirmed from the captured compiler log).
   - **Backups:** `Backups/HenchmanFunctions.cs.2026-11-29-104511.bak` and `Backups/Memento_System_Changes.md.2026-11-29-104511.bak`.
 
+296. **Pet and henchman kills now use the player's full luck for rare drops** — edited `Source/Scripts/Utilities/MobileUtilities.cs` and `Source/Scripts/System/Misc/ChangeLog.cs`.
+  - **Change:** removed the `player == lastKiller` / `return luck / 2` branch from `MobileUtilities.GetLuckFromKiller`, so a kill whose killing blow is credited to a pet, henchman, summon or provoked creature now returns the owning player's **full** `Luck` instead of half. The `player == null` → `0` guard is unchanged, so a kill with no player owner still yields no luck.
+  - **Scope:** all **104** call sites funnel through this one helper — every creature `OnDeath` rare-drop override, `Behavior.DropItem`, `DropRelic.DropSpecialItem`, `HoardSpawner`, the `BaseBoat` pirate shipwrecks and the unique bosses — so they all regain parity with a direct player kill. This reverses the **"Rare drops from non-player kills now only use half of a player's luck"** note recorded under Version 1.2.0 in `ChangeLog.cs`.
+  - **Not touched:** the general `LootPack` path (`BaseCreature.GenerateLoot` → `LootPack.GetLuckChanceForKiller`) already folded pet damage onto the owner via `DamageEntry.Responsible` and never halved luck; and `GetPlayerInfo.LuckyKiller` still applies its own global 50% conversion, so a pet kill now matches a direct kill instead of using a quarter of the player's luck.
+  - **Build:** core `World.exe` rebuilt with `csc` (exit 0), then the full script tree (`Info/Scripts` + `Source/Scripts`, 5,183 files) compiled against it — **0 errors, 11 warnings** (unchanged baseline), none in the edited files.
+  - **Backups:** `Backups/MobileUtilities.cs.2026-11-29-133953.bak`, `Backups/ChangeLog.cs.2026-11-29-133953.bak` and `Backups/Memento_System_Changes.md.2026-11-29-133953.bak`.
+
 ---
 
 ## Current Behaviour
@@ -1737,6 +1746,12 @@ No other files were modified.
 - **Generated items:** red (`m_Hue = 0x21`), named **"<item> of Satan"**, and given 300 enchantment points (`IGiftable.Points`).
 - **Weapon:** Fey Slayer plus **+20** of the weapon's own skill (`ManualOfItems.SKILL_WEAPON_OR_NECROMANCY` = `101`).
 - **Everything else:** **+20 Necromancy** — armour, shields, clothing, jewellery and the candle/lantern/torch trinkets.
+
+### Rare-drop luck — pets, henchmen, summons, provoked creatures
+- `MobileUtilities.GetLuckFromKiller` returns the killer/owner player's **full** `Luck` even when the killing blow came from a pet, henchman, summon or bard-provoked creature (the helper resolves the owner through `GetMaster()` and returns `player.Luck`). Prior to #296 it returned `luck / 2` in that case.
+- A kill with no player owner still returns `0`, so it contributes no luck.
+- This governs the **rare/special drop** rolls that call `GetPlayerInfo.LuckyKiller( MobileUtilities.GetLuckFromKiller( ... ) )` — every creature `OnDeath` rare-drop override (~85 files), `Behavior.DropItem`, `DropRelic.DropSpecialItem`, `HoardSpawner`, the `BaseBoat` pirate shipwrecks and the four Titans.
+- The general corpse `LootPack` path (`BaseCreature.GenerateLoot` → `LootPack.GetLuckChanceForKiller`) was already owner-attributed and is unchanged. `GetPlayerInfo.LuckyKiller` still converts only 50% of the supplied luck, so pet/henchman kills now match direct player kills instead of using a quarter of the player's luck.
 
 ### The Lich King (`LichKing`) — melee attacker with necromancy
 - **No more mage staff:** `IntelligentAction.BeforeMyBirth` (`Source/Scripts/Mobiles/Base/Behavior.cs`) gave every caster a `WizardStaff` (or "wizard gloves") and copied their Magery into Marksmanship, which made the Lich King fire from up to 10 tiles. A new `PackStaff` flag skips that whole block for `LichKing` only (`if ( from is LichKing ){ PackStaff = 0; }` in the undead branch), so he no longer receives the staff, the wizard gloves, the `SpellChanneling` prop or the Marksmanship skill.

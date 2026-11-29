@@ -32,11 +32,9 @@ public class MobileUtilities
 
 		if (player == null) return 0;
 
-		var luck = player.Luck;
-		if (player == lastKiller) return luck;
-
-		// Something other than the Player killed it, only use half the Player's Luck
-		return luck / 2;
+		// Use the player's full Luck regardless of who landed the killing blow
+		// (pet, henchman, summon, provoked creature, etc.).
+		return player.Luck;
 	}
 
 	/// <summary>
