@@ -238,6 +238,12 @@ namespace Server.Mobiles
 		{
 			HenchmanCustomizeGump.CloseFor( ControlMaster );
 			HenchmanFunctions.StashGear( this );
+
+			// The five-second clean-up in Deserialize (and a staff [remove) also
+			// lands here: the gear is stashed above and the deed must not keep
+			// pointing at a mobile that no longer exists.
+			HenchmanFunctions.ClearDeedSerial( this );
+
 			base.OnDelete();
 		}
 

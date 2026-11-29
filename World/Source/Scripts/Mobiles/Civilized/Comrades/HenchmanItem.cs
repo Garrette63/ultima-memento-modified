@@ -49,6 +49,13 @@ namespace Server.Items
 		// for a fresh free set every time.
 		public bool HenchGearMade;
 
+		// True once the player has lifted a piece of gear off the henchman by
+		// hand, as opposed to the item being destroyed while the deed still
+		// owned it. While this is set an empty stash is never refilled,
+		// otherwise the guard above could be bypassed by stripping everything
+		// and resummoning.
+		public bool HenchGearTaken;
+
 		[CommandProperty(AccessLevel.Owner)]
 		public int Hench_Serial { get { return HenchSerial; } set { HenchSerial = value; InvalidateProperties(); } }
 
@@ -123,6 +130,38 @@ namespace Server.Items
 
 		[CommandProperty(AccessLevel.Owner)]
 		public int Hench_Bandages { get { return HenchBandages; } set { HenchBandages = value; InvalidateProperties(); } }
+
+		// Staff repair switch for a deed whose gear was destroyed while the deed
+		// still owned it (e.g. before the stash was protected from the orphan
+		// cleanup). Clearing it also clears Hench_GearTaken, so the next summon
+		// rebuilds the default outfit instead of leaving the henchman naked.
+		[CommandProperty(AccessLevel.Owner)]
+		public bool Hench_GearMade { get { return HenchGearMade; } set { HenchGearMade = value; if ( !value ){ HenchGearTaken = false; } InvalidateProperties(); } }
+
+		[CommandProperty(AccessLevel.Owner)]
+		public bool Hench_GearTaken { get { return HenchGearTaken; } set { HenchGearTaken = value; InvalidateProperties(); } }
+
+		// How many equipment items the deed currently owns, so a staff member can
+		// confirm a stash (or a loss) without opening the save files.
+		[CommandProperty(AccessLevel.Owner)]
+		public int Hench_GearCount
+		{
+			get
+			{
+				if ( HenchEquipment == null )
+					return 0;
+
+				int count = 0;
+
+				for ( int i = 0; i < HenchEquipment.Count; ++i )
+				{
+					if ( HenchEquipment[i] != null && !HenchEquipment[i].Deleted )
+						++count;
+				}
+
+				return count;
+			}
+		}
 
 		[Constructable]
 		public HenchmanItem() : base( 0xE2D )
@@ -286,6 +325,9 @@ namespace Server.Items
 					if ( HenchEquipment == null )
 						HenchEquipment = new List<Item>();
 
+					// Anything that was destroyed while the deed still owned it
+					// is dropped here, so the stash and the save stay in step
+					// (a later WriteItemList would drop it anyway).
 					for ( int i = HenchEquipment.Count - 1; i >= 0; --i )
 					{
 						if ( HenchEquipment[i] == null || HenchEquipment[i].Deleted )
@@ -295,7 +337,18 @@ namespace Server.Items
 					if ( HenchEquipment.Count > 0 )
 						HenchGearMade = true;
 
-					if ( !HenchGearMade && HenchEquipment.Count == 0 )
+					// A deed with no gear left only needs a fresh outfit when the
+					// gear was destroyed while the deed still owned it. If the
+					// player ever lifted a piece himself (HenchGearTaken) the
+					// anti-farm guard above stays engaged and the henchman is
+					// summoned with whatever is left. Deeds broken before that
+					// flag existed read as never taken, so summoning them once
+					// rebuilds the default outfit and repairs them. Nothing is
+					// ever generated while the stash still holds gear, so an
+					// inconsistent flag can never duplicate a set.
+					bool needsGear = HenchEquipment.Count == 0 && ( !HenchGearMade || !HenchGearTaken );
+
+					if ( needsGear )
 					{
 						HenchmanFunctions.DressUp( this, friend, from );
 						HenchmanFunctions.CaptureGear( this, friend );
@@ -445,7 +498,7 @@ namespace Server.Items
 			if ( HenchEquipment == null )
 				HenchEquipment = new List<Item>();
 
-			writer.Write( (int) 3 ); // version
+			writer.Write( (int) 4 ); // version
 		    writer.Write( HenchSerial );
 		    writer.Write( HenchTimer );
 		    writer.Write( HenchWeaponID );
@@ -470,6 +523,7 @@ namespace Server.Items
             writer.Write( HenchBeard );
             writer.Write( HenchBeardHue );
             writer.Write( HenchMount );
+            writer.Write( HenchGearTaken );
 		}
 
 		public override void Deserialize( GenericReader reader )
@@ -510,6 +564,18 @@ namespace Server.Items
 			if ( HenchEquipment == null )
 				HenchEquipment = new List<Item>();
 
+			// Items that were destroyed while this deed still owned them are
+			// dropped as soon as the world loads, so the stash and the save stay
+			// in step (a later WriteItemList would drop them anyway).
+			for ( int i = HenchEquipment.Count - 1; i >= 0; --i )
+			{
+				if ( HenchEquipment[i] == null || HenchEquipment[i].Deleted )
+					HenchEquipment.RemoveAt( i );
+			}
+
+			if ( HenchEquipment.Count > 0 )
+				HenchGearMade = true;
+
 			if ( version >= 2 )
 			{
 				HenchBeard = reader.ReadInt();
@@ -528,6 +594,19 @@ namespace Server.Items
 			else
 			{
 				HenchMount = (int) HenchMountType.Horse;
+			}
+
+			if ( version >= 4 )
+			{
+				HenchGearTaken = reader.ReadBool();
+			}
+			else
+			{
+				// Deeds saved before this flag existed cannot tell a player
+				// strip from gear destroyed while the deed owned it. Treat them
+				// as never taken, so a stash that was eaten is rebuilt once
+				// instead of leaving the henchman permanently naked.
+				HenchGearTaken = false;
 			}
 
 			if ( HenchDead > 0 ){ HenchSerial = 0; }

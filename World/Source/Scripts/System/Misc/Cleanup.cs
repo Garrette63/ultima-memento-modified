@@ -27,8 +27,39 @@ namespace Server.Misc
 
 			int boxes = 0;
 
+			// A henchman deed keeps the gear of a dismissed fighter, archer or
+			// wizard parentless in Map.Internal at Point3D.Zero, because
+			// HenchmanFunctions.StashGear uses Item.Internalize(). Those items
+			// are not bugged orphans: the deed still owns them and the next
+			// summon restores them. They are collected up front and never
+			// deleted below. Without this the stash was destroyed on the first
+			// shard restart that happened while the gear was stored, and the
+			// henchman summoned naked forever because HenchmanItem.HenchGearMade
+			// stayed set while there was no gear left to restore.
+			List<Item> henchmanGear = new List<Item>();
+
 			foreach ( Item item in World.Items.Values )
 			{
+				HenchmanItem deed = item as HenchmanItem;
+
+				if ( deed == null || deed.HenchEquipment == null )
+					continue;
+
+				for ( int i = 0; i < deed.HenchEquipment.Count; ++i )
+				{
+					Item gear = deed.HenchEquipment[i];
+
+					if ( gear != null && !gear.Deleted )
+						henchmanGear.Add( gear );
+				}
+			}
+
+			foreach ( Item item in World.Items.Values )
+			{
+				// Stashed henchman gear belongs to its deed, not to the world.
+				if ( henchmanGear.Contains( item ) )
+					continue;
+
 				if ( item.Map == null )
 				{
 					items.Add( item );

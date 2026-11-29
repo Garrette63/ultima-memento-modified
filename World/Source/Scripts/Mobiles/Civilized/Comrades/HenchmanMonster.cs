@@ -175,6 +175,15 @@ namespace Server.Mobiles
 
 		public override bool CanBeRenamedBy( Mobile from ){ return false; }
 
+		// Creature deeds keep their serial like the human ones, and this is also
+		// the path the shard-restart clean-up takes, so make sure the deed does
+		// not keep pointing at the deleted mobile.
+		public override void OnDelete()
+		{
+			HenchmanFunctions.ClearDeedSerial( this );
+			base.OnDelete();
+		}
+
 		public override void OnGaveMeleeAttack( Mobile defender )
 		{
 			HenchmanFunctions.OnGaveAttack( this );

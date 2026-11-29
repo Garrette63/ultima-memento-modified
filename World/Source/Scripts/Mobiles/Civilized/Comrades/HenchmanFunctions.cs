@@ -1524,6 +1524,31 @@ namespace Server.Misc
 				deed.HenchGearMade = true;
 		}
 
+		// A henchman can also be deleted outside the release and death paths: the
+		// five-second clean-up in each class's Deserialize (every shard restart
+		// dismisses a summoned henchman) and a staff [remove. Those paths never
+		// cleared the deed, which left HenchSerial pointing at a mobile that no
+		// longer exists -- and because Serial.NewMobile starts again from the
+		// lowest free serial after every restart, a later henchman could inherit
+		// the stale number and FindDeed would return the wrong deed.
+		public static void ClearDeedSerial( Mobile henchman )
+		{
+			if ( henchman == null )
+				return;
+
+			foreach ( Item item in World.Items.Values )
+			{
+				HenchmanItem deed = item as HenchmanItem;
+
+				if ( deed == null || deed.Deleted || deed.HenchSerial != henchman.Serial )
+					continue;
+
+				deed.HenchSerial = 0;
+				deed.Visible = true;
+				deed.InvalidateProperties();
+			}
+		}
+
 		public static void OnHenchmanEquipped( Mobile henchman, Item item )
 		{
 			if ( m_RestoringGear )
@@ -1566,6 +1591,14 @@ namespace Server.Misc
 				return;
 
 			deed.HenchEquipment.Remove( item );
+
+			// An item that still exists was lifted or transferred by the player,
+			// so the stash must stay empty if it is ever emptied (the anti-farm
+			// guard). Item.Delete() sets the Deleted flag before it calls
+			// RemoveItem, so a deleted item is gear that was destroyed while the
+			// deed still owned it -- that may be rebuilt on the next summon.
+			if ( !item.Deleted )
+				deed.HenchGearTaken = true;
 		}
 
 		public static int GetHue( int nValue )
