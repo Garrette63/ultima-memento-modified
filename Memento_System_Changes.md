@@ -9,7 +9,7 @@ This document tracks every file created or edited for the Memento Coin / Artefac
 Every source change leaves two trails:
 
 - **Back up first.** Copy the file *before* editing it into `Backups/` (git-ignored) as `<OriginalFileName>.<YYYY-MM-DD-HHMMSS>.bak` — e.g. `Backups/ResourceMods.cs.2026-11-15-135748.bak`. One backup per editing session, and the numbered entry names it (`Backed up as …`).
-- **Record the change.** Add the next numbered entry to `## Change History (newest last)` (bold one-line summary, indented `-` detail bullets, compile result at the end) and update the `## Files Created` / `## Files Edited` tables plus the matching `## Current Behaviour` section when behaviour changes. The last entry is **295**, so the next entry is **296**.
+- **Record the change.** Add the next numbered entry to `## Change History (newest last)` (bold one-line summary, indented `-` detail bullets, compile result at the end) and update the `## Files Created` / `## Files Edited` tables plus the matching `## Current Behaviour` section when behaviour changes. The last entry is **296**, so the next entry is **297**.
 - **Never leave a file without a rollback point.** If an edit ever happens before its backup is taken, snapshot the file immediately afterwards anyway (same naming), note it in the entry, and refresh the snapshot before the next edit.
 
 Paths in the tables are relative to the `World` folder — `World/` in this repository, which mirrors the older standalone copy at `/home/Feesh/World` the tables were first written against.
@@ -164,6 +164,7 @@ Paths in the tables are relative to the `World` folder — `World/` in this repo
 | `Source/Scripts/Items/Special/OrbOfTheAbyss.cs` | #292 briefly compared `owner` with `HenchmanFunctions.GetEquipmentOwner`; #293 reverted that to the original `owner != from`. See #292/#293. Backed up as `Backups/OrbOfTheAbyss.cs.2026-11-29-011553.bak` and `Backups/OrbOfTheAbyss.cs.2026-11-29-014316.bak`. |
 | `Source/Scripts/Utilities/MobileUtilities.cs` | `GetLuckFromKiller` no longer halves the player's Luck when the killing blow resolves to the player through a pet, henchman, summon or provoked creature; it now always returns the owner's full `Luck` (the `player == null` → `0` guard is unchanged). This removes the "non-player kills use half luck" penalty for all **104** rare-drop call sites. See #296. Backed up as `Backups/MobileUtilities.cs.2026-11-29-133953.bak`. |
 | `Source/Scripts/System/Misc/ChangeLog.cs` | Added a 2.6.0 change line noting that rare-drop luck is no longer halved when a pet, henchman, summon or provoked creature lands the killing blow. See #296. Backed up as `Backups/ChangeLog.cs.2026-11-29-133953.bak`. |
+| `Info/Scripts/Settings.cs` | `S_GetTimeBetweenQuests` default changed from **60** to **0**, removing the wait for the four quest sources that share it: the standard and fishing bulletin boards, the Thief Guildmaster's secret-note jobs and Xardok's assassin contracts. The Sage artifact quest (3 days) and War Effort Recruiter (23 hours) are hard-coded and untouched. See #297. Backed up as `Backups/Settings.cs.2026-11-29-221856.bak`. |
 
 No other files were modified.
 
@@ -1577,6 +1578,12 @@ No other files were modified.
   - **Build:** core `World.exe` rebuilt with `csc` (exit 0), then the full script tree (`Info/Scripts` + `Source/Scripts`, 5,183 files) compiled against it — **0 errors, 11 warnings** (unchanged baseline), none in the edited files.
   - **Backups:** `Backups/MobileUtilities.cs.2026-11-29-133953.bak`, `Backups/ChangeLog.cs.2026-11-29-133953.bak` and `Backups/Memento_System_Changes.md.2026-11-29-133953.bak`.
 
+297. **Quest cooldowns: the four 60-minute systems are now instant** — edited `Info/Scripts/Settings.cs`.
+  - **Change:** `S_GetTimeBetweenQuests` default changed **60 → 0**, so the standard (“Seeking Brave Adventurers”) and fishing (“Seeking Brave Sailors”) bulletin boards, the Thief Guildmaster's secret-note jobs and Xardok's assassin contracts no longer make the player wait after finishing one. `MyServerSettings.GetTimeBetweenQuests()` already clamps values below 1 to 0, so the four checks (`nServerQuestTimeAllowed - QuestTimeNew`) now resolve to zero or negative and allow the next quest immediately.
+  - **Not touched:** the Sage artifact quest (`SageArtifact.cs`, hard-coded **3 days**) and the War Effort Recruiter quest (`TheWar.cs`, hard-coded **23 hours**) keep their longer cooldowns. `S_GetTimeBetweenArtifactQuests` (20160 minutes) is unchanged and remains unused.
+  - **Verified:** the edited file reads `S_GetTimeBetweenQuests = 0`; `GetTimeBetweenQuests()` clamps values below 1 to 0; all four systems read this setting; and a standalone `csc /target:library` compile of `Info/Scripts/Settings.cs` exited **0**. No live shard run — `Info/Scripts` is recompiled into `Data/Data.bin` at startup, so this takes effect on the next server start.
+  - **Backups:** `Backups/Settings.cs.2026-11-29-221856.bak` and `Backups/Memento_System_Changes.md.2026-11-29-221856.bak`.
+
 ---
 
 ## Current Behaviour
@@ -1921,3 +1928,8 @@ No other files were modified.
 - **Limits:** one question in flight per player, `CooldownSeconds` (default 8) between questions; empty questions are refused. Players get in-world failure messages; staff see the real API error in-game and in the console (`[GypsyOracle] ...`).
 - **Configuration:** `World/Data/System/CFG/GypsyOracle.cfg` (git-ignored; start from `GypsyOracle.cfg.example`) with `ApiKey=` — or leave that empty and set `COMMANDCODE_API_KEY` in the server's environment. Without a key the menu entry is hidden and `Ask` reports that the shard has not given the gypsy a voice.
 - **Costs:** every accepted question is a paid (or free-tier) Provider API call; the cooldown and history limit are the main guards against runaway spend.
+
+### Quest cooldowns
+- The four quest sources that share `MyServerSettings.GetTimeBetweenQuests()` now use **0 minutes** because `Info/Scripts/Settings.cs` sets `S_GetTimeBetweenQuests = 0`: the standard "Seeking Brave Adventurers" and fishing "Seeking Brave Sailors" bulletin boards, the Thief Guildmaster's secret-note jobs and Xardok's assassin contracts. `GetTimeBetweenQuests()` clamps values below 1 to 0, so there is no wait after completing one.
+- The Sage artifact quest remains **3 days** (`Source/Scripts/Engines and Systems/Quests/Core/Definitions/SageArtifact.cs`) and the War Effort Recruiter remains **23 hours** (`Source/Scripts/Engines and Systems/Quests/Core/Definitions/TheWar.cs`); both are hard-coded and were not changed. `S_GetTimeBetweenArtifactQuests` remains `20160` minutes but is unused.
+

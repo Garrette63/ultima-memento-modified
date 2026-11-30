@@ -312,8 +312,9 @@ namespace Server
 		public static int S_LootMaterialBoost = 1;
 
 	// The amount of minutes before you can take a bulletin board quest after finishing one.
+	// Set to 0 to remove the wait.
 
-		public static int S_GetTimeBetweenQuests = 60;
+		public static int S_GetTimeBetweenQuests = 0;
 
 	// The amount of minutes before you can take a sage artifact quest after finishing one.
 
