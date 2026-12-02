@@ -31,6 +31,7 @@ namespace Server.Items
 		public LeatherBustierArms() : base( 0x1C0A )
 		{
 			Weight = 1.0;
+			Name = ArmorNaming.LeatherBustier;
 		}
 
 		public LeatherBustierArms( Serial serial ) : base( serial )
@@ -40,13 +41,16 @@ namespace Server.Items
 		public override void Serialize( GenericWriter writer )
 		{
 			base.Serialize( writer );
-			writer.Write( (int) 0 );
+			writer.Write( (int) 1 ); // version
 		}
 		
 		public override void Deserialize(GenericReader reader)
 		{
 			base.Deserialize( reader );
 			int version = reader.ReadInt();
+
+			if ( version < 1 )
+				Name = ArmorNaming.ShortenBustier( Name, false );
 		}
 	}
 }

@@ -275,7 +275,7 @@ namespace Server.Items
 			if ( artifact == arty) { name = typeof(GiftJeweledShield).Name; item="Jeweled Shield"; } arty++;
 			if ( artifact == arty) { name = typeof(GiftBronzeShield).Name; item="Large Shield"; } arty++;
 			if ( artifact == arty) { name = typeof(GiftLeatherArms).Name; item="Leather Arms"; } arty++;
-			if ( artifact == arty) { name = typeof(GiftLeatherBustierArms).Name; item="Leather Bustier Arms"; } arty++;
+			if ( artifact == arty) { name = typeof(GiftLeatherBustierArms).Name; item="Leather Bustier"; } arty++;
 			if ( artifact == arty) { name = typeof(GiftLeatherCap).Name; item="Leather Cap"; } arty++;
 			if ( artifact == arty) { name = typeof(GiftLeatherChest).Name; item="Leather Chest"; } arty++;
 			if ( artifact == arty) { name = typeof(GiftLeatherCloak).Name; item="Leather Cloak"; } arty++;
@@ -343,7 +343,7 @@ namespace Server.Items
 			if ( artifact == arty) { name = typeof(GiftSmallPlateJingasa).Name; item="Small Plate Jingasa"; } arty++;
 			if ( artifact == arty) { name = typeof(GiftStandardPlateKabuto).Name; item="Standard Plate Kabuto"; } arty++;
 			if ( artifact == arty) { name = typeof(GiftStuddedArms).Name; item="Studded Arms"; } arty++;
-			if ( artifact == arty) { name = typeof(GiftStuddedBustierArms).Name; item="Studded Bustier Arms"; } arty++;
+			if ( artifact == arty) { name = typeof(GiftStuddedBustierArms).Name; item="Studded Bustier"; } arty++;
 			if ( artifact == arty) { name = typeof(GiftStuddedChest).Name; item="Studded Chest"; } arty++;
 			if ( artifact == arty) { name = typeof(GiftStuddedDo).Name; item="Studded Do"; } arty++;
 			if ( artifact == arty) { name = typeof(GiftStuddedGloves).Name; item="Studded Gloves"; } arty++;
