@@ -165,6 +165,7 @@ Paths in the tables are relative to the `World` folder — `World/` in this repo
 | `Source/Scripts/Utilities/MobileUtilities.cs` | `GetLuckFromKiller` no longer halves the player's Luck when the killing blow resolves to the player through a pet, henchman, summon or provoked creature; it now always returns the owner's full `Luck` (the `player == null` → `0` guard is unchanged). This removes the "non-player kills use half luck" penalty for all **104** rare-drop call sites. See #296. Backed up as `Backups/MobileUtilities.cs.2026-11-29-133953.bak`. |
 | `Source/Scripts/System/Misc/ChangeLog.cs` | Added a 2.6.0 change line noting that rare-drop luck is no longer halved when a pet, henchman, summon or provoked creature lands the killing blow. See #296. Backed up as `Backups/ChangeLog.cs.2026-11-29-133953.bak`. |
 | `Info/Scripts/Settings.cs` | `S_GetTimeBetweenQuests` default changed from **60** to **0**, removing the wait for the four quest sources that share it: the standard and fishing bulletin boards, the Thief Guildmaster's secret-note jobs and Xardok's assassin contracts. The Sage artifact quest (3 days) and War Effort Recruiter (23 hours) are hard-coded and untouched. See #297. Backed up as `Backups/Settings.cs.2026-11-29-221856.bak`. |
+| `Source/Scripts/Items/Containers/AlchemistPouch.cs` | The Alchemy Belt Pouch now remembers whether its potion bar (`ChemistBar`) was left open and reopens it at login: a new persisted `OpenOnLogin` `[CommandProperty]` is set by **Open Belt Pouch**, cleared by **Close Belt Pouch**, and `AlchemistPouch.Initialize()` subscribes `EventSink.Login` to re-send the bar for the first pouch in the player's backpack with the flag set. Serialization version **1 → 2** appends `OpenOnLogin`; older saves read `false`. See #298. Backed up as `Backups/AlchemistPouch.cs.2026-12-02-154031.bak`. |
 
 No other files were modified.
 
@@ -1584,6 +1585,14 @@ No other files were modified.
   - **Verified:** the edited file reads `S_GetTimeBetweenQuests = 0`; `GetTimeBetweenQuests()` clamps values below 1 to 0; all four systems read this setting; and a standalone `csc /target:library` compile of `Info/Scripts/Settings.cs` exited **0**. No live shard run — `Info/Scripts` is recompiled into `Data/Data.bin` at startup, so this takes effect on the next server start.
   - **Backups:** `Backups/Settings.cs.2026-11-29-221856.bak` and `Backups/Memento_System_Changes.md.2026-11-29-221856.bak`.
 
+298. **Alchemist's belt pouch reopens its potion bar after login** — edited `Source/Scripts/Items/Containers/AlchemistPouch.cs`.
+   - **Symptom:** the `ChemistBar` potion toolbar opened from the pouch's Organize gump (**Open Belt Pouch**) vanished on logout and never came back, unlike the RegBar/QuickBar/WealthBar toolbars that are re-sent from `EventSink.Login`.
+   - **Fix:** new persisted `OpenOnLogin` flag on `AlchemistPouch` (GM `[CommandProperty]`). **Open Belt Pouch** sets it, **Close Belt Pouch** clears it, and clicking the bar after the pouch has left the backpack clears it too. New `AlchemistPouch.Initialize()` hooks `EventSink.Login` and re-sends `new ChemistBar( from, pouch, pouch.Bar )` for the first pouch found in the player's backpack with the flag set (nested containers included; one bar at a time, matching the existing "only one belt pouch at a time" rule).
+   - **Serialization:** version **1 → 2**, appending `OpenOnLogin` after `v_32_GreaterStrength`; saves from version 0/1 read it as `false`, so existing pouches stay closed until the player opens the bar once after the update.
+   - **Verified:** the full script tree (`Info/Scripts` + `Source/Scripts`) compiled against `World.exe` and `Assemblies.cfg` with the framework `csc` — **0 errors, 11 warnings** (unchanged baseline), none new in `AlchemistPouch.cs`.
+   - **Backups:** `Backups/AlchemistPouch.cs.2026-12-02-154031.bak` and `Backups/Memento_System_Changes.md.2026-12-02-154031.bak`.
+
+
 ---
 
 ## Current Behaviour
@@ -1932,4 +1941,10 @@ No other files were modified.
 ### Quest cooldowns
 - The four quest sources that share `MyServerSettings.GetTimeBetweenQuests()` now use **0 minutes** because `Info/Scripts/Settings.cs` sets `S_GetTimeBetweenQuests = 0`: the standard "Seeking Brave Adventurers" and fishing "Seeking Brave Sailors" bulletin boards, the Thief Guildmaster's secret-note jobs and Xardok's assassin contracts. `GetTimeBetweenQuests()` clamps values below 1 to 0, so there is no wait after completing one.
 - The Sage artifact quest remains **3 days** (`Source/Scripts/Engines and Systems/Quests/Core/Definitions/SageArtifact.cs`) and the War Effort Recruiter remains **23 hours** (`Source/Scripts/Engines and Systems/Quests/Core/Definitions/TheWar.cs`); both are hard-coded and were not changed. `S_GetTimeBetweenArtifactQuests` remains `20160` minutes but is unused.
+
+### Alchemist's Belt Pouch (`AlchemistPouch`) — potion bar reopens at login (#298)
+- **Opening the bar:** Organize (context menu) → **Open Belt Pouch** opens the `ChemistBar` toolbar and records `OpenOnLogin = true` on the pouch. **Close Belt Pouch** closes it and records `false`. The bar itself has no close button (`Closable = false`), so the pouch's two buttons are the only way to toggle it.
+- **Login restore:** `AlchemistPouch.Initialize()` subscribes `EventSink.Login`; on login the first `AlchemistPouch` in the player's backpack (nested containers included) with `OpenOnLogin` set is found, any stale `ChemistBar` is closed, and the bar is re-sent with its remembered horizontal/vertical orientation (`Bar`).
+- **Persistence:** `OpenOnLogin` is serialized at version **2**; version 0/1 pouches load with `false`, so every existing pouch starts closed and remembers the state from the first Open/Close after the update.
+
 

@@ -15,6 +15,29 @@ namespace Server.Items
     {
 		public override CraftResource DefaultResource{ get{ return CraftResource.RegularLeather; } }
 
+		public static void Initialize()
+		{
+			EventSink.Login += new LoginEventHandler( EventSink_Login );
+		}
+
+		private static void EventSink_Login( LoginEventArgs e )
+		{
+			Mobile from = e.Mobile;
+
+			if ( from == null || from.Backpack == null )
+				return;
+
+			foreach ( AlchemistPouch pouch in from.Backpack.FindItemsByType<AlchemistPouch>() )
+			{
+				if ( pouch.Deleted || !pouch.OpenOnLogin )
+					continue;
+
+				from.CloseGump( typeof( ChemistBar ) );
+				from.SendGump( new ChemistBar( from, pouch, pouch.Bar ) );
+				break;
+			}
+		}
+
 		[Constructable]
 		public AlchemistPouch() : base()
 		{
@@ -246,6 +269,7 @@ namespace Server.Items
 				{
 					if ( info.ButtonID == 50 )
 					{
+						m_Pouch.OpenOnLogin = true;
 						from.SendSound( 0x4A );
 						from.CloseGump( typeof( ChemistBar ) );
 						from.SendGump( new AlchemistBag( from, m_Pouch ) );
@@ -254,6 +278,7 @@ namespace Server.Items
 					}
 					else if ( info.ButtonID == 51 )
 					{
+						m_Pouch.OpenOnLogin = false;
 						from.SendSound( 0x4A );
 						from.CloseGump( typeof( ChemistBar ) );
 						from.SendGump( new AlchemistBag( from, m_Pouch ) );
@@ -494,6 +519,10 @@ namespace Server.Items
 					bool vertical = false; if ( m_Pouch.Bar ){ vertical = true; }
 					from.SendGump( new ChemistBar( from, m_Pouch, vertical ) );
 				}
+				else
+				{
+					m_Pouch.OpenOnLogin = false;
+				}
 			}
 
 			public static int cordVal( int cyc, bool overHalf, bool vertical, int prt )
@@ -674,7 +703,7 @@ namespace Server.Items
 		public override void Serialize( GenericWriter writer )
 		{
 			base.Serialize( writer );
-			writer.Write( (int) 1 ); // version
+			writer.Write( (int) 2 ); // version
 			writer.Write( Bar );
 			writer.Write( Titles );
 			writer.Write( v_01_Agility );
@@ -709,6 +738,7 @@ namespace Server.Items
 			writer.Write( v_30_GreaterRejuvenate );
 			writer.Write( v_31_Strength );
 			writer.Write( v_32_GreaterStrength );
+			writer.Write( OpenOnLogin );
 		}
 
 		public override void Deserialize( GenericReader reader )
@@ -789,6 +819,9 @@ namespace Server.Items
 				v_31_Strength = reader.ReadBool();
 				v_32_GreaterStrength = reader.ReadBool();
 			}
+
+			if ( version >= 2 )
+				OpenOnLogin = reader.ReadBool();
 		}
 
 		public bool isAlchemy( Item item )
@@ -895,6 +928,9 @@ namespace Server.Items
 
 		[CommandProperty(AccessLevel.GameMaster)]
 		public bool Bar { get; set; }
+
+		[CommandProperty(AccessLevel.GameMaster)]
+		public bool OpenOnLogin { get; set; }
 
 		[CommandProperty(AccessLevel.GameMaster)]
 		public bool Titles { get; set; }
