@@ -1173,7 +1173,8 @@ namespace Server.Multis
 			Rename( newName );
 		}
 
-		public enum DryDockResult{ Valid, Dead, NoKey, NotAnchored, Mobiles, Items, Hold, Decaying }
+		// Anchoring is deliberately not a dry dock requirement, so there is no NotAnchored result.
+		public enum DryDockResult{ Valid, Dead, NoKey, Mobiles, Items, Hold, Decaying }
 
 		public DryDockResult CheckDryDock( Mobile from )
 		{
@@ -1188,9 +1189,8 @@ namespace Server.Multis
 			if ( (m_SPlank == null || !Key.ContainsKey( pack, m_SPlank.KeyValue )) && (m_PPlank == null || ( !Key.ContainsKey( pack, m_PPlank.KeyValue ) && !Key.ContainsKey( bank, m_PPlank.KeyValue ) ) ) )
 				return DryDockResult.NoKey;
 
-			if ( !m_Anchored )
-				return DryDockResult.NotAnchored;
-
+			// A ship or carpet may be dry docked whether or not the anchor is down, so the
+			// old "!m_Anchored -> NotAnchored" refusal is intentionally gone.
 			if ( m_Hold != null && m_Hold.Items.Count > 0 )
 				return DryDockResult.Hold;
 
@@ -1218,8 +1218,6 @@ namespace Server.Multis
 				from.SendLocalizedMessage( 502493 ); // You appear to be dead.
 			else if ( result == DryDockResult.NoKey )
 				from.SendLocalizedMessage( translateText( this, 502494 ) ); // You must have a key to the ship to dock the boat.
-			else if ( result == DryDockResult.NotAnchored )
-				from.SendLocalizedMessage( translateText( this, 1010570 ) ); // You must lower the anchor to dock the boat.
 			else if ( result == DryDockResult.Mobiles )
 				from.SendLocalizedMessage( translateText( this, 502495 ) ); // You cannot dock the ship with beings on board!
 			else if ( result == DryDockResult.Items )
@@ -1243,8 +1241,6 @@ namespace Server.Multis
 				from.SendLocalizedMessage( 502493 ); // You appear to be dead.
 			else if ( result == DryDockResult.NoKey )
 				from.SendLocalizedMessage( 502494 ); // You must have a key to the ship to dock the boat.
-			else if ( result == DryDockResult.NotAnchored )
-				from.SendLocalizedMessage( 1010570 ); // You must lower the anchor to dock the boat.
 			else if ( result == DryDockResult.Mobiles )
 				from.SendLocalizedMessage( 502495 ); // You cannot dock the ship with beings on board!
 			else if ( result == DryDockResult.Items )
@@ -1254,6 +1250,10 @@ namespace Server.Multis
 
 			if ( result != DryDockResult.Valid )
 				return;
+
+			// The anchor no longer has to be down to dry dock, so a vessel that is still
+			// underway is stopped here instead of being left mid-move while it is rolled up.
+			StopMove( false );
 
 			BaseDockedBoat boat = DockedBoat;
 			boat.Hue = hue;
