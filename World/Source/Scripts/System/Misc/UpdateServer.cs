@@ -539,9 +539,23 @@ namespace Server.Misc
 			try
 			{
 				if ( IsUnixHost() )
+				{
 					SysKill( GetCurrentProcessId(), 9 ); // SIGKILL
+				}
 				else
+				{
+					// A real handle to our own pid is the most reliable self-termination on Windows;
+					// the pseudo-handle form is the fallback below.
+					try
+					{
+						Process.GetCurrentProcess().Kill();
+					}
+					catch
+					{
+					}
+
 					TerminateProcess( GetCurrentProcess(), code );
+				}
 			}
 			catch
 			{
@@ -726,10 +740,20 @@ namespace Server.Misc
 			sb.AppendLine( "goto staged" );
 			sb.AppendLine( ":launch" );
 
+			string exe = Path.Combine( worldDirectory, "World.exe" );
+
 			if ( args.Length == 0 )
-				sb.AppendLine( "start \"\" \"World.exe\"" );
+				sb.AppendLine( "start \"\" /d \"" + worldDirectory + "\" \"" + exe + "\"" );
 			else
-				sb.AppendLine( "start \"\" \"World.exe\" " + args );
+				sb.AppendLine( "start \"\" /d \"" + worldDirectory + "\" \"" + exe + "\" " + args );
+
+			// Report whether it actually stayed up: `start` returns immediately, and a server that
+			// dies during startup would otherwise leave no trace apart from its own console window.
+			sb.AppendLine( "echo %DATE% %TIME% wrapper: launched " + exe + " >> \"" + log + "\"" );
+			sb.AppendLine( "ping -n 8 127.0.0.1 >NUL" );
+			sb.AppendLine( "tasklist 2>NUL | find /I \"World.exe\" >NUL" );
+			sb.AppendLine( "if errorlevel 1 echo %DATE% %TIME% wrapper: ERROR - World.exe is NOT running 7 s after launch (check the console / Crash logs) >> \"" + log + "\"" );
+			sb.AppendLine( "exit /b 0" );
 
 			return sb.ToString();
 		}
@@ -1175,7 +1199,14 @@ namespace Server.Misc
 
 			try
 			{
-				return Path.GetFullPath( world );
+				string full = Path.GetFullPath( world );
+
+				// A trailing separator would escape the closing quote when the path is embedded in
+				// `cd /d "…"` or `start … "…"`, so drop it (but never from a filesystem root).
+				if ( full.Length > Path.GetPathRoot( full ).Length )
+					full = full.TrimEnd( Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar );
+
+				return full;
 			}
 			catch
 			{
