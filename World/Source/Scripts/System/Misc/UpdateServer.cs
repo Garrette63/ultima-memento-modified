@@ -685,7 +685,12 @@ namespace Server.Misc
 			psi.Arguments = "/c \"" + script + "\"";
 			psi.WorkingDirectory = world;
 			psi.UseShellExecute = false;
-			psi.CreateNoWindow = true;
+
+			// Attach the wrapper to this server's console (instead of running it head-less): the
+			// wrapper then simply runs World.exe at the end, which inherits that console - no
+			// window has to be created by `start`, which never produced a visible window when the
+			// parent had no console (the "window closes and never re-opens" case).
+			psi.CreateNoWindow = false;
 
 			Process.Start( psi );
 		}
@@ -755,18 +760,22 @@ namespace Server.Misc
 
 			string exe = Path.Combine( worldDirectory, "World.exe" );
 
-			if ( args.Length == 0 )
-				sb.AppendLine( "start \"\" /d \"" + worldDirectory + "\" \"" + exe + "\"" );
-			else
-				sb.AppendLine( "start \"\" /d \"" + worldDirectory + "\" \"" + exe + "\" " + args );
+			sb.AppendLine( "if not exist \"" + exe + "\" goto nolaunch" );
+			sb.AppendLine( "echo %DATE% %TIME% wrapper: launching " + exe + " >> \"" + log + "\"" );
 
-			// Report whether it actually stayed up: `start` returns immediately, and a server that
-			// dies during startup would otherwise leave no trace apart from its own console window.
-			sb.AppendLine( "echo %DATE% %TIME% wrapper: launched " + exe + " >> \"" + log + "\"" );
-			sb.AppendLine( "ping -n 8 127.0.0.1 >NUL" );
-			sb.AppendLine( "tasklist 2>NUL | find /I \"World.exe\" >NUL" );
-			sb.AppendLine( "if errorlevel 1 echo %DATE% %TIME% wrapper: ERROR - World.exe is NOT running 7 s after launch (check the console / Crash logs) >> \"" + log + "\"" );
+			// Run the server in this batch's own console instead of `start`: the wrapper inherited the
+			// server's console, so the new process is visible in that window and the wrapper stays its
+			// parent (which also lets us record the exit code).
+			if ( args.Length == 0 )
+				sb.AppendLine( "\"" + exe + "\"" );
+			else
+				sb.AppendLine( "\"" + exe + "\" " + args );
+
+			sb.AppendLine( "echo %DATE% %TIME% wrapper: server exited, errorlevel %ERRORLEVEL% >> \"" + log + "\"" );
 			sb.AppendLine( "exit /b 0" );
+			sb.AppendLine( ":nolaunch" );
+			sb.AppendLine( "echo %DATE% %TIME% wrapper: ERROR - " + exe + " does not exist >> \"" + log + "\"" );
+			sb.AppendLine( "exit /b 1" );
 
 			return sb.ToString();
 		}

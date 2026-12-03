@@ -9,7 +9,7 @@ This document tracks every file created or edited for the Memento Coin / Artefac
 Every source change leaves two trails:
 
 - **Back up first.** Copy the file *before* editing it into `Backups/` (git-ignored) as `<OriginalFileName>.<YYYY-MM-DD-HHMMSS>.bak` — e.g. `Backups/ResourceMods.cs.2026-11-15-135748.bak`. One backup per editing session, and the numbered entry names it (`Backed up as …`).
-- **Record the change.** Add the next numbered entry to `## Change History (newest last)` (bold one-line summary, indented `-` detail bullets, compile result at the end) and update the `## Files Created` / `## Files Edited` tables plus the matching `## Current Behaviour` section when behaviour changes. The last entry is **304**, so the next entry is **305**.
+- **Record the change.** Add the next numbered entry to `## Change History (newest last)` (bold one-line summary, indented `-` detail bullets, compile result at the end) and update the `## Files Created` / `## Files Edited` tables plus the matching `## Current Behaviour` section when behaviour changes. The last entry is **305**, so the next entry is **306**.
 - **Never leave a file without a rollback point.** If an edit ever happens before its backup is taken, snapshot the file immediately afterwards anyway (same naming), note it in the entry, and refresh the snapshot before the next edit.
 
 Paths in the tables are relative to the `World` folder — `World/` in this repository, which mirrors the older standalone copy at `/home/Feesh/World` the tables were first written against.
@@ -1672,6 +1672,15 @@ No other files were modified.
   - **Verified live on this host:** with a stand-in "server" that ignores everything (`sleep 300`) the wrapper logged `wrapper: waiting for pid 1458851`, then `wrapper: pid 1458851 STILL RUNNING after 90 s - sending SIGKILL`, then `wrapper: waited 90 s for pid / 0 s for port, starting` - the old PID was gone and the replacement ran (stamp file written). Generated Windows wrapper inspected (`:pidtimeout` -> `taskkill /F /PID` -> `ping` -> `:waitport` -> `:swap` -> `:staged` -> `:launch` with `start /d` + verification). Scripts `mcs` -> **0 errors** (6501 warnings in the current tree).
   - **Deploying:** pull + restart (the `ready (restart watchdog …)` line proves the new build); the in-game command cannot update the build that is failing.
   - **Backups:** `Backups/UpdateServer.cs.2026-12-03-161018.bak` and `Backups/Memento_System_Changes.md.2026-12-03-161018.bak`.
+
+305. **Windows: the server window closed and never re-opened - the wrapper now inherits the console and runs World.exe directly (no `start`)** - edited `Source/Scripts/System/Misc/UpdateServer.cs`.
+  - **Report:** on the Windows host the update completed, the server window closed, and nothing came back (Linux unaffected).
+  - **Cause:** the restart wrapper was launched **head-less** (`ProcessStartInfo.CreateNoWindow = true`) and relied on `start "" /d <dir> <exe>` to create the new console window. `start` from a process that has no console does not reliably create a visible one - the child is created without a window, so the server either ran invisibly or not at all.
+  - **Fix:** the wrapper is now spawned with `CreateNoWindow = false`, so it **attaches to this server's console**, and its `:launch` step simply executes `"<world>\World.exe" <args>` in that console instead of calling `start`. The window therefore never disappears between the two servers, and the wrapper remains the server's parent.
+  - **Also:** the launch is logged (`wrapper: launching <path>`), an explicit `:nolaunch` branch reports a missing binary, and the wrapper now records the server's exit code (`wrapper: server exited, errorlevel N`) - so a server that dies at startup is visible in `UpdateServer-restart.log` without needing to catch the window.
+  - **Verified:** generated batch inspected (`:swap` -> `:staged` -> `:launch` (direct exec) -> exit-code log -> `:nolaunch`); scripts `mcs` -> **0 errors** (6501 warnings in the current tree). The Windows console behaviour itself cannot be executed on this host.
+  - **Note for operators:** closing that console window while the wrapper is waiting will cancel the relaunch (a window close terminates the batch), which is the expected behaviour of closing the server window.
+  - **Backups:** `Backups/UpdateServer.cs.2026-12-03-162304.bak` and `Backups/Memento_System_Changes.md.2026-12-03-162304.bak`.
 
 
 
