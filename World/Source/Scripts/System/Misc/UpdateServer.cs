@@ -629,6 +629,15 @@ namespace Server.Misc
 			sb.Append( " ]; do st=$(sed -n 's/.*) \\(.\\).*/\\1/p' /proc/" );
 			sb.Append( pid );
 			sb.Append( "/stat 2>/dev/null); [ \"$st\" = Z ] && break; i=$((i+1)); sleep 1; done" );
+			sb.Append( "; if kill -0 " );
+			sb.Append( pid );
+			sb.Append( " 2>/dev/null; then echo \"$(date '+%F %T') wrapper: pid " );
+			sb.Append( pid );
+			sb.Append( " STILL RUNNING after $i s - sending SIGKILL\" >> " );
+			sb.Append( log );
+			sb.Append( "; kill -9 " );
+			sb.Append( pid );
+			sb.Append( " 2>/dev/null; sleep 2; fi" );
 			sb.Append( "; p=0; while command -v ss >/dev/null 2>&1 && ss -ltn 2>/dev/null | grep -q \"[:.]" );
 			sb.Append( port );
 			sb.Append( " \" && [ $p -lt 45 ]; do p=$((p+1)); sleep 1; done" );
@@ -709,7 +718,11 @@ namespace Server.Misc
 			sb.AppendLine( "ping -n 2 127.0.0.1 >NUL" );
 			sb.AppendLine( "goto waitpid" );
 			sb.AppendLine( ":pidtimeout" );
-			sb.AppendLine( "echo %DATE% %TIME% wrapper: pid " + pid + " STILL RUNNING after " + ReplacementWaitSeconds + " s >> \"" + log + "\"" );
+			sb.AppendLine( "echo %DATE% %TIME% wrapper: pid " + pid + " STILL RUNNING after " + ReplacementWaitSeconds + " s - force killing it >> \"" + log + "\"" );
+			// The wrapper is a separate process, so it can end a server whose own shutdown wedged -
+			// which is exactly the case that left the port held and the shard down.
+			sb.AppendLine( "taskkill /F /PID " + pid + " >> \"" + log + "\" 2>&1" );
+			sb.AppendLine( "ping -n 5 127.0.0.1 >NUL" );
 			sb.AppendLine( ":waitport" );
 			sb.AppendLine( "set TRIES=0" );
 			sb.AppendLine( ":portloop" );
