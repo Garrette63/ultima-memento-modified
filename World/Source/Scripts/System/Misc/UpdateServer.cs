@@ -36,6 +36,7 @@ namespace Server.Misc
 	{
 		private const string MarkerFile = "Data/Logs/RebuildWorldAfterRestart.flag";
 		private const string LogFile = "Data/Logs/UpdateServer.log";
+		private const string ExitLogFile = "Data/Logs/UpdateServer-exit.log";
 		private const string RestartScriptFile = "UpdateServer-restart.bat";
 
 		// On Windows csc cannot overwrite the running World.exe, so the core is built to a staging
@@ -55,7 +56,7 @@ namespace Server.Misc
 		// If HandleClosed() (run inline by Core.Kill) is still going after this long, exit anyway so
 		// the listening socket is released and the replacement can bind.
 		private static readonly TimeSpan ShutdownWatchdog = TimeSpan.FromSeconds( 20.0 );
-		private const int ReplacementWaitSeconds = 90;
+		private const int ReplacementWaitSeconds = 30;
 		private static readonly TimeSpan BuildDelay = TimeSpan.FromSeconds( 60.0 );
 		private static readonly TimeSpan RecentBuildWindow = TimeSpan.FromMinutes( 5.0 );
 		private static readonly TimeSpan StaleMarkerAge = TimeSpan.FromDays( 1.0 );
@@ -506,41 +507,95 @@ namespace Server.Misc
 		private static extern int SysKill( int pid, int sig );
 
 		/// <summary>
-		/// Terminates this process with the OS primitive, because a managed Environment.Exit() can be
+		/// Terminates this process with an OS primitive, because a managed Environment.Exit() can be
 		/// blocked by whatever is wedging the shutdown - and while the process lives it keeps the
 		/// listen socket, which is what produces "Listener Failed (In Use)" in the replacement plus
 		/// players hanging at authentication.  Never returns.
+		///
+		/// On Windows an external killer is armed first: a detached cmd.exe that runs
+		/// `taskkill /F /PID` against us a couple of seconds from now.  A separate process cannot be
+		/// blocked by anything inside this one, so it is the only attempt that is guaranteed to land
+		/// even if the runtime is stuck.  Every step is appended to UpdateServer-exit.log so a
+		/// process that somehow survives still says exactly which call it reached.
 		/// </summary>
 		private static void HardExit( uint code )
 		{
+			int pid = GetCurrentProcessId();
+
+			if ( !IsUnixHost() && pid > 0 )
+			{
+				try
+				{
+					ProcessStartInfo psi = new ProcessStartInfo();
+
+					psi.FileName = GetWindowsShell();
+					psi.Arguments = "/c ping -n 3 127.0.0.1 >NUL & taskkill /F /PID " + pid
+						+ " >> \"" + ExitLogFile + "\" 2>&1";
+					psi.WorkingDirectory = GetWorldDirectory();
+					psi.UseShellExecute = false;
+					psi.CreateNoWindow = true;
+
+					Process.Start( psi );
+
+					ExitLog( "armed external taskkill for pid " + pid );
+				}
+				catch ( Exception ex )
+				{
+					ExitLog( "could not arm external taskkill: " + ex.Message );
+				}
+			}
+
 			try
 			{
 				if ( IsUnixHost() )
 				{
-					SysKill( GetCurrentProcessId(), 9 ); // SIGKILL
+					ExitLog( "sending SIGKILL to pid " + pid );
+					SysKill( pid, 9 );
 				}
 				else
 				{
-					// A real handle to our own pid is the most reliable self-termination on Windows;
-					// the pseudo-handle form is the fallback below.
+					ExitLog( "TerminateProcess( self )" );
+					TerminateProcess( GetCurrentProcess(), code );
+
 					try
 					{
+						ExitLog( "Process.GetCurrentProcess().Kill()" );
 						Process.GetCurrentProcess().Kill();
 					}
-					catch
+					catch ( Exception ex )
 					{
+						ExitLog( "Process.Kill failed: " + ex.Message );
 					}
-
-					TerminateProcess( GetCurrentProcess(), code );
 				}
 			}
-			catch
+			catch ( Exception ex )
 			{
+				ExitLog( "hard kill failed: " + ex.Message );
 			}
+
+			// Last resort only: Environment.Exit() is the call that blocks for ever on this shard, so
+			// the external killer armed above is already on its way by now.
+			ExitLog( "falling back to Environment.Exit( " + code + " )" );
 
 			try
 			{
 				Environment.Exit( (int)code );
+			}
+			catch
+			{
+			}
+		}
+
+		/// <summary>
+		/// Appends one line to Data/Logs/UpdateServer-exit.log.  Deliberately independent of the main
+		/// log (which the wedged shutdown may be holding) and never throws.
+		/// </summary>
+		private static void ExitLog( string message )
+		{
+			try
+			{
+				using ( StreamWriter op = new StreamWriter( ExitLogFile, true ) )
+					op.WriteLine( "[{0}] pid {1} {2}", DateTime.Now.ToString( "yyyy-MM-dd HH:mm:ss" ), GetCurrentProcessId(), message );
 			}
 			catch
 			{
@@ -691,12 +746,16 @@ namespace Server.Misc
 			sb.AppendLine( "ping -n 4 127.0.0.1 >NUL" );
 			sb.AppendLine( "cd /d \"" + worldDirectory + "\"" );
 			sb.AppendLine( "echo %DATE% %TIME% wrapper: waiting for pid " + pid + " >> \"" + log + "\"" );
+			sb.AppendLine( "echo   wrapper: waiting for the old server (pid " + pid + ") to exit..." );
 			sb.AppendLine( "set TRIES=0" );
 			sb.AppendLine( ":waitpid" );
 			sb.AppendLine( "tasklist /FI \"PID eq " + pid + "\" 2>NUL | find /I \"World.exe\" >NUL" );
 			sb.AppendLine( "if errorlevel 1 goto waitport" );
 			sb.AppendLine( "set /a TRIES+=1" );
 			sb.AppendLine( "if %TRIES% GEQ " + ReplacementWaitSeconds + " goto pidtimeout" );
+			// The wrapper shares this console, so narrate the wait: a restart that is actually
+			// progressing must never look like a hang, and the log is only read afterwards anyway.
+			sb.AppendLine( "echo   wrapper: pid " + pid + " still running (waited %TRIES%s of " + ReplacementWaitSeconds + "s)" );
 			sb.AppendLine( "ping -n 2 127.0.0.1 >NUL" );
 			sb.AppendLine( "goto waitpid" );
 			sb.AppendLine( ":pidtimeout" );
@@ -706,6 +765,7 @@ namespace Server.Misc
 			sb.AppendLine( "taskkill /F /PID " + pid + " >> \"" + log + "\" 2>&1" );
 			sb.AppendLine( "ping -n 5 127.0.0.1 >NUL" );
 			sb.AppendLine( ":waitport" );
+			sb.AppendLine( "echo   wrapper: pid " + pid + " gone, waiting for port " + port + " to be released..." );
 			sb.AppendLine( "set TRIES=0" );
 			sb.AppendLine( ":portloop" );
 			// NOTE: `findstr /C:` searches *literally* and overrides /R, so the regex used here before
@@ -715,6 +775,7 @@ namespace Server.Misc
 			sb.AppendLine( "if errorlevel 1 goto swap" );
 			sb.AppendLine( "set /a TRIES+=1" );
 			sb.AppendLine( "if %TRIES% GEQ " + ReplacementWaitSeconds + " goto portbusy" );
+			sb.AppendLine( "echo   wrapper: port " + port + " still held (waited %TRIES%s of " + ReplacementWaitSeconds + "s)" );
 			sb.AppendLine( "ping -n 2 127.0.0.1 >NUL" );
 			sb.AppendLine( "goto portloop" );
 			sb.AppendLine( ":portbusy" );
@@ -724,6 +785,7 @@ namespace Server.Misc
 			sb.AppendLine( "exit /b 1" );
 			sb.AppendLine( ":swap" );
 			sb.AppendLine( "echo %DATE% %TIME% wrapper: pid gone / port " + port + " free, starting the server >> \"" + log + "\"" );
+			sb.AppendLine( "echo   wrapper: port " + port + " is free, starting the server..." );
 			sb.AppendLine( "set TRIES=0" );
 			sb.AppendLine( ":staged" );
 			sb.AppendLine( "if not exist \"" + WindowsStagingFile + "\" goto launch" );
@@ -739,6 +801,7 @@ namespace Server.Misc
 
 			sb.AppendLine( "if not exist \"" + exe + "\" goto nolaunch" );
 			sb.AppendLine( "echo %DATE% %TIME% wrapper: launching " + exe + " >> \"" + log + "\"" );
+			sb.AppendLine( "echo   wrapper: launching " + exe );
 
 			// Run the server in this batch's own console instead of `start`: the wrapper inherited the
 			// server's console, so the new process is visible in that window and the wrapper stays its
