@@ -28,6 +28,12 @@ namespace Server.Misc
 	/// written before the restart and picked up by Initialize() on the next start.  Progress and
 	/// command output are written to Data/Logs/UpdateServer.log and to the server console.
 	///
+	/// On Windows the restart is finished by a detached wrapper (Data/Logs/UpdateServer-restart.bat):
+	/// it force-kills this pid when it will not end itself, waits for the port to be released, swaps
+	/// in a rebuilt World.exe (World.exe.new) and opens the shard again in a console window of its
+	/// own - the old window goes away with the old process.  Details:
+	/// Data/Logs/UpdateServer-restart.log (wrapper) and Data/Logs/UpdateServer-exit.log (exit path).
+	///
 	/// Optional arguments:
 	///   nocompile - skip the core rebuild (script changes are still compiled on startup).
 	///   nobuild   - restart without running [buildworld afterwards.
@@ -57,6 +63,11 @@ namespace Server.Misc
 		// the listening socket is released and the replacement can bind.
 		private static readonly TimeSpan ShutdownWatchdog = TimeSpan.FromSeconds( 20.0 );
 		private const int ReplacementWaitSeconds = 30;
+
+		// How long the old server gets to end itself after Core.Kill() before the wrapper kills it.
+		// This host does not reliably end itself (it prints "Exiting...done" and then survives,
+		// holding the port until the console window is torn down), so the wrapper is the authority.
+		private const int GracefulExitSeconds = 10;
 		private static readonly TimeSpan BuildDelay = TimeSpan.FromSeconds( 60.0 );
 		private static readonly TimeSpan RecentBuildWindow = TimeSpan.FromMinutes( 5.0 );
 		private static readonly TimeSpan StaleMarkerAge = TimeSpan.FromDays( 1.0 );
@@ -718,11 +729,12 @@ namespace Server.Misc
 			psi.WorkingDirectory = world;
 			psi.UseShellExecute = false;
 
-			// Attach the wrapper to this server's console (instead of running it head-less): the
-			// wrapper then simply runs World.exe at the end, which inherits that console - no
-			// window has to be created by `start`, which never produced a visible window when the
-			// parent had no console (the "window closes and never re-opens" case).
-			psi.CreateNoWindow = false;
+			// The wrapper must NOT share this server's console.  The old console window belongs to the
+			// server process, and the only thing that reliably ends a server that will not end itself
+			// is that window going away - so the wrapper runs detached (hidden), force-kills the old
+			// pid, waits for the port and then opens the replacement in a console window of its own.
+			// A wrapper sharing the console would be killed together with it and never relaunch.
+			psi.CreateNoWindow = true;
 
 			Process.Start( psi );
 		}
@@ -730,7 +742,7 @@ namespace Server.Misc
 		/// <summary>
 		/// Builds the .bat that finishes a Windows update: wait for this server process to disappear
 		/// (so the listen socket is free), swap in the freshly compiled World.exe if the core build
-		/// produced one, then start the shard again.  Progress is appended to
+		/// produced one, then open the shard again in a new console window.  Progress is appended to
 		/// Data\Logs\UpdateServer-restart.log.  Kept public and side-effect free for a harness.
 		/// </summary>
 		public static string BuildWindowsRestartScript( string worldDirectory, string arguments, int pid, int port )
@@ -741,31 +753,48 @@ namespace Server.Misc
 			StringBuilder sb = new StringBuilder();
 
 			sb.AppendLine( "@echo off" );
-			sb.AppendLine( "REM Written by [UpdateServer].  Waits for the old server to exit and for the port to be" );
-			sb.AppendLine( "REM released, swaps in a freshly compiled World.exe (when one was built) and starts it." );
+			sb.AppendLine( "REM Written by [UpdateServer]: waits for the old server to exit, waits for the port to" );
+			sb.AppendLine( "REM be released, swaps in a freshly compiled World.exe (when one was built) and opens the" );
+			sb.AppendLine( "REM shard again in a NEW console window.  Progress: Data\\Logs\\UpdateServer-restart.log" );
 			sb.AppendLine( "ping -n 4 127.0.0.1 >NUL" );
 			sb.AppendLine( "cd /d \"" + worldDirectory + "\"" );
-			sb.AppendLine( "echo %DATE% %TIME% wrapper: waiting for pid " + pid + " >> \"" + log + "\"" );
-			sb.AppendLine( "echo   wrapper: waiting for the old server (pid " + pid + ") to exit..." );
+			sb.AppendLine( "echo %DATE% %TIME% wrapper: waiting up to " + GracefulExitSeconds + " s for pid " + pid + " to exit on its own >> \"" + log + "\"" );
 			sb.AppendLine( "set TRIES=0" );
 			sb.AppendLine( ":waitpid" );
 			sb.AppendLine( "tasklist /FI \"PID eq " + pid + "\" 2>NUL | find /I \"World.exe\" >NUL" );
 			sb.AppendLine( "if errorlevel 1 goto waitport" );
 			sb.AppendLine( "set /a TRIES+=1" );
-			sb.AppendLine( "if %TRIES% GEQ " + ReplacementWaitSeconds + " goto pidtimeout" );
-			// The wrapper shares this console, so narrate the wait: a restart that is actually
-			// progressing must never look like a hang, and the log is only read afterwards anyway.
-			sb.AppendLine( "echo   wrapper: pid " + pid + " still running (waited %TRIES%s of " + ReplacementWaitSeconds + "s)" );
+			sb.AppendLine( "if %TRIES% GEQ " + GracefulExitSeconds + " goto pidtimeout" );
 			sb.AppendLine( "ping -n 2 127.0.0.1 >NUL" );
 			sb.AppendLine( "goto waitpid" );
 			sb.AppendLine( ":pidtimeout" );
-			sb.AppendLine( "echo %DATE% %TIME% wrapper: pid " + pid + " STILL RUNNING after " + ReplacementWaitSeconds + " s - force killing it >> \"" + log + "\"" );
-			// The wrapper is a separate process, so it can end a server whose own shutdown wedged -
-			// which is exactly the case that left the port held and the shard down.
-			sb.AppendLine( "taskkill /F /PID " + pid + " >> \"" + log + "\" 2>&1" );
-			sb.AppendLine( "ping -n 5 127.0.0.1 >NUL" );
+			// The server does not always manage to end itself: Core.Kill() completes ("Exiting...done")
+			// and the process lives on holding the socket, and only tearing the console window down
+			// really finishes it.  The wrapper is a separate, un-attached process, so it can end the
+			// server - and with it the old window - and then open a fresh one.
+			sb.AppendLine( "echo %DATE% %TIME% wrapper: pid " + pid + " did not exit within " + GracefulExitSeconds + " s - force killing it >> \"" + log + "\"" );
+			sb.AppendLine( "taskkill /F /T /PID " + pid + " >> \"" + log + "\" 2>&1" );
+			sb.AppendLine( "set TRIES=0" );
+			sb.AppendLine( ":killloop" );
+			sb.AppendLine( "tasklist /FI \"PID eq " + pid + "\" 2>NUL | find /I \"World.exe\" >NUL" );
+			sb.AppendLine( "if errorlevel 1 goto waitport" );
+			sb.AppendLine( "set /a TRIES+=1" );
+			sb.AppendLine( "if %TRIES% GEQ 15 goto killimage" );
+			sb.AppendLine( "ping -n 2 127.0.0.1 >NUL" );
+			sb.AppendLine( "goto killloop" );
+			sb.AppendLine( ":killimage" );
+			sb.AppendLine( "echo %DATE% %TIME% wrapper: pid " + pid + " survived taskkill /PID - killing every World.exe >> \"" + log + "\"" );
+			sb.AppendLine( "taskkill /F /IM World.exe >> \"" + log + "\" 2>&1" );
+			sb.AppendLine( "ping -n 4 127.0.0.1 >NUL" );
+			sb.AppendLine( "tasklist 2>NUL | find /I \"World.exe\" >NUL" );
+			sb.AppendLine( "if not errorlevel 1 goto pidbusy" );
+			sb.AppendLine( "goto waitport" );
+			sb.AppendLine( ":pidbusy" );
+			sb.AppendLine( "echo %DATE% %TIME% wrapper: the old server could not be stopped - NOT starting a second instance >> \"" + log + "\"" );
+			sb.AppendLine( "tasklist 2>NUL | find /I \"World.exe\" >> \"" + log + "\"" );
+			sb.AppendLine( "exit /b 1" );
 			sb.AppendLine( ":waitport" );
-			sb.AppendLine( "echo   wrapper: pid " + pid + " gone, waiting for port " + port + " to be released..." );
+			sb.AppendLine( "echo %DATE% %TIME% wrapper: pid gone, waiting up to " + ReplacementWaitSeconds + " s for port " + port + " >> \"" + log + "\"" );
 			sb.AppendLine( "set TRIES=0" );
 			sb.AppendLine( ":portloop" );
 			// NOTE: `findstr /C:` searches *literally* and overrides /R, so the regex used here before
@@ -775,7 +804,6 @@ namespace Server.Misc
 			sb.AppendLine( "if errorlevel 1 goto swap" );
 			sb.AppendLine( "set /a TRIES+=1" );
 			sb.AppendLine( "if %TRIES% GEQ " + ReplacementWaitSeconds + " goto portbusy" );
-			sb.AppendLine( "echo   wrapper: port " + port + " still held (waited %TRIES%s of " + ReplacementWaitSeconds + "s)" );
 			sb.AppendLine( "ping -n 2 127.0.0.1 >NUL" );
 			sb.AppendLine( "goto portloop" );
 			sb.AppendLine( ":portbusy" );
@@ -784,8 +812,7 @@ namespace Server.Misc
 			sb.AppendLine( "tasklist 2>NUL | find /I \"World.exe\" >> \"" + log + "\"" );
 			sb.AppendLine( "exit /b 1" );
 			sb.AppendLine( ":swap" );
-			sb.AppendLine( "echo %DATE% %TIME% wrapper: pid gone / port " + port + " free, starting the server >> \"" + log + "\"" );
-			sb.AppendLine( "echo   wrapper: port " + port + " is free, starting the server..." );
+			sb.AppendLine( "echo %DATE% %TIME% wrapper: old server gone / port " + port + " free, starting the new server >> \"" + log + "\"" );
 			sb.AppendLine( "set TRIES=0" );
 			sb.AppendLine( ":staged" );
 			sb.AppendLine( "if not exist \"" + WindowsStagingFile + "\" goto launch" );
@@ -800,18 +827,19 @@ namespace Server.Misc
 			string exe = Path.Combine( worldDirectory, "World.exe" );
 
 			sb.AppendLine( "if not exist \"" + exe + "\" goto nolaunch" );
-			sb.AppendLine( "echo %DATE% %TIME% wrapper: launching " + exe + " >> \"" + log + "\"" );
-			sb.AppendLine( "echo   wrapper: launching " + exe );
+			sb.AppendLine( "echo %DATE% %TIME% wrapper: opening " + exe + " in a new window >> \"" + log + "\"" );
 
-			// Run the server in this batch's own console instead of `start`: the wrapper inherited the
-			// server's console, so the new process is visible in that window and the wrapper stays its
-			// parent (which also lets us record the exit code).
+			// A new window, not this batch's console: the old console belongs to the server that was
+			// just killed and must go away with it, so the replacement gets a console of its own.
+			// `start` is given an explicit title ("") so it does not mistake the quoted path for one.
 			if ( args.Length == 0 )
-				sb.AppendLine( "\"" + exe + "\"" );
+				sb.AppendLine( "start \"\" /D \"" + worldDirectory + "\" \"" + exe + "\"" );
 			else
-				sb.AppendLine( "\"" + exe + "\" " + args );
+				sb.AppendLine( "start \"\" /D \"" + worldDirectory + "\" \"" + exe + "\" " + args );
 
-			sb.AppendLine( "echo %DATE% %TIME% wrapper: server exited, errorlevel %ERRORLEVEL% >> \"" + log + "\"" );
+			sb.AppendLine( "ping -n 3 127.0.0.1 >NUL" );
+			sb.AppendLine( "tasklist 2>NUL | find /I \"World.exe\" >> \"" + log + "\"" );
+			sb.AppendLine( "echo %DATE% %TIME% wrapper: done (a new window was opened for the server) >> \"" + log + "\"" );
 			sb.AppendLine( "exit /b 0" );
 			sb.AppendLine( ":nolaunch" );
 			sb.AppendLine( "echo %DATE% %TIME% wrapper: ERROR - " + exe + " does not exist >> \"" + log + "\"" );
