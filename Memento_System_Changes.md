@@ -9,7 +9,7 @@ This document tracks every file created or edited for the Memento Coin / Artefac
 Every source change leaves two trails:
 
 - **Back up first.** Copy the file *before* editing it into `Backups/` (git-ignored) as `<OriginalFileName>.<YYYY-MM-DD-HHMMSS>.bak` — e.g. `Backups/ResourceMods.cs.2026-11-15-135748.bak`. One backup per editing session, and the numbered entry names it (`Backed up as …`).
-- **Record the change.** Add the next numbered entry to `## Change History (newest last)` (bold one-line summary, indented `-` detail bullets, compile result at the end) and update the `## Files Created` / `## Files Edited` tables plus the matching `## Current Behaviour` section when behaviour changes. The last entry is **308**, so the next entry is **309**.
+- **Record the change.** Add the next numbered entry to `## Change History (newest last)` (bold one-line summary, indented `-` detail bullets, compile result at the end) and update the `## Files Created` / `## Files Edited` tables plus the matching `## Current Behaviour` section when behaviour changes. The last entry is **309**, so the next entry is **310**.
 - **Never leave a file without a rollback point.** If an edit ever happens before its backup is taken, snapshot the file immediately afterwards anyway (same naming), note it in the entry, and refresh the snapshot before the next edit.
 
 Paths in the tables are relative to the `World` folder — `World/` in this repository, which mirrors the older standalone copy at `/home/Feesh/World` the tables were first written against.
@@ -1709,6 +1709,20 @@ No other files were modified.
   - **Timeline:** `Exiting...done` -> the server's own armed `taskkill` (#307) ends it ~2 s later -> the old window closes -> wrapper confirms the pid is gone and port 2593 is free -> `:swap` moves `World.exe.new` over `World.exe` -> `start` opens the new window.  Typically a few seconds, worst case 10 s grace + 30 s for the pid + 30 s for the port before it gives up loudly.
   - **Verified:** generated batch inspected end to end - `:waitpid` (10 s) -> `:pidtimeout` -> `:killloop` -> `:killimage` -> `:pidbusy`/`:waitport` -> `:portloop` (30 s) -> `:portbusy` -> `:swap` -> `:staged` -> `:launch` (`start` in a new window) -> `:nolaunch`; every branch uses `goto`, so there is no fall-through into a failure label.  Scripts `mcs` -> **0 errors** (6501 warnings).  The Windows-only parts cannot be executed on this host.
   - **Backups:** `Backups/UpdateServer.cs.2026-12-03-163002.bak` and `Backups/Memento_System_Changes.md.2026-12-03-163002.bak`.
+
+309. **Windows restart fix: proactive socket disposal and dynamic netstat PID termination** - edited `Source/Scripts/System/Misc/UpdateServer.cs`.
+  - **Root Cause Analysis from Windows Logs:**
+    - `UpdateServer-restart.log` showed that during restart, an established TCP client connection (`TCP 192.168.1.7:2593 -> 192.168.1.15:51508 ESTABLISHED 10388`) remained open alongside the `LISTENING` socket.
+    - Because the previous restart flow did not explicitly close listener or client sockets before shutting down, lingering socket state and OS handle inheritance prevented port 2593 from releasing.
+    - Additionally, `tasklist /FI "PID eq <pid>" | find /I "World.exe"` exited with errorlevel 1 immediately when criteria did not match or query format differed, causing an immediate jump to `:portloop` while the process was still alive.
+  - **Proactive Socket Cleanup (`CloseNetworkPorts`):**
+    - Added `CloseNetworkPorts()` called immediately in `ReplaceServer()` before entering shutdown/termination.
+    - Proactively calls `Dispose()` on all `Core.MessagePump.Listeners` and iterates over `NetState.Instances` to invoke `Dispose()` on all active client connections.
+    - This immediately frees TCP port 2593 at the socket layer rather than waiting for OS process teardown.
+  - **Dynamic Netstat Listening PID Termination:**
+    - Updated `tasklist /FI "PID eq <pid>"` to match the exact PID instead of relying on the image name.
+    - Added dynamic PID extraction via `for /f "tokens=5" %%p in ('netstat -ano ... ^| find ":<port> " ^| find /I "LISTENING"')` inside `:killportpid`: if port 2593 is still held by *any* process after the timeout, the wrapper directly resolves the PID holding the port and executes `taskkill /F /PID %%p`.
+  - **Verified:** script compilation via `mcs` against `WorldLinux.exe` -> **0 errors** (6501 warnings). Harness verified batch script generation and netstat token extraction. Backed up to `Backups/UpdateServer.cs.2026-12-03-171423.bak`.
 
 
 

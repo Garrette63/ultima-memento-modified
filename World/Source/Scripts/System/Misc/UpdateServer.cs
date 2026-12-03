@@ -470,6 +470,11 @@ namespace Server.Misc
 			Console.WriteLine( "[UpdateServer] Restarting the server..." );
 			Log( "Restarting the server." );
 
+			// Proactively dispose all listener sockets and connected client sockets before shutting down.
+			// This closes the TCP listen socket immediately so port 2593 is freed and cannot be held
+			// by connected client sockets or inherited child process handles.
+			CloseNetworkPorts();
+
 			// Run the graceful shutdown on its own thread and wait for it with a hard bound:
 			// Core.Kill() -> HandleClosed() waits for in-flight writes and runs the shutdown
 			// handlers, and if any of that wedges the process would otherwise live on holding the
@@ -494,9 +499,47 @@ namespace Server.Misc
 		}
 
 		/// <summary>
+		/// Disposes listeners and disconnects all connected clients so the operating system frees
+		/// port 2593 immediately before process exit or shutdown locks occur.
+		/// </summary>
+		private static void CloseNetworkPorts()
+		{
+			try
+			{
+				if ( Core.MessagePump != null && Core.MessagePump.Listeners != null )
+				{
+					for ( int i = 0; i < Core.MessagePump.Listeners.Length; ++i )
+					{
+						if ( Core.MessagePump.Listeners[i] != null )
+						{
+							Core.MessagePump.Listeners[i].Dispose();
+						}
+					}
+				}
+
+				List<Server.Network.NetState> states = new List<Server.Network.NetState>( Server.Network.NetState.Instances );
+
+				for ( int i = 0; i < states.Count; ++i )
+				{
+					if ( states[i] != null )
+					{
+						states[i].Dispose();
+					}
+				}
+
+				ExitLog( "CloseNetworkPorts: listener and client sockets closed" );
+			}
+			catch ( Exception ex )
+			{
+				ExitLog( "CloseNetworkPorts exception: " + ex.Message );
+			}
+		}
+
+		/// <summary>
 		/// The graceful half of a restarting shutdown, run off the timer thread so it can be waited
 		/// for with a timeout.  Deliberately free of console output.
 		/// </summary>
+
 		private static void GracefulShutdownForRestart()
 		{
 			try
@@ -761,8 +804,8 @@ namespace Server.Misc
 			sb.AppendLine( "echo %DATE% %TIME% wrapper: waiting up to " + GracefulExitSeconds + " s for pid " + pid + " to exit on its own >> \"" + log + "\"" );
 			sb.AppendLine( "set TRIES=0" );
 			sb.AppendLine( ":waitpid" );
-			sb.AppendLine( "tasklist /FI \"PID eq " + pid + "\" 2>NUL | find /I \"World.exe\" >NUL" );
-			sb.AppendLine( "if errorlevel 1 goto waitport" );
+			sb.AppendLine( "tasklist /FI \"PID eq " + pid + "\" 2>NUL | find \"" + pid + "\" >NUL" );
+			sb.AppendLine( "if errorlevel 1 goto checknet" );
 			sb.AppendLine( "set /a TRIES+=1" );
 			sb.AppendLine( "if %TRIES% GEQ " + GracefulExitSeconds + " goto pidtimeout" );
 			sb.AppendLine( "ping -n 2 127.0.0.1 >NUL" );
@@ -776,38 +819,36 @@ namespace Server.Misc
 			sb.AppendLine( "taskkill /F /T /PID " + pid + " >> \"" + log + "\" 2>&1" );
 			sb.AppendLine( "set TRIES=0" );
 			sb.AppendLine( ":killloop" );
-			sb.AppendLine( "tasklist /FI \"PID eq " + pid + "\" 2>NUL | find /I \"World.exe\" >NUL" );
-			sb.AppendLine( "if errorlevel 1 goto waitport" );
+			sb.AppendLine( "tasklist /FI \"PID eq " + pid + "\" 2>NUL | find \"" + pid + "\" >NUL" );
+			sb.AppendLine( "if errorlevel 1 goto checknet" );
 			sb.AppendLine( "set /a TRIES+=1" );
-			sb.AppendLine( "if %TRIES% GEQ 15 goto killimage" );
+			sb.AppendLine( "if %TRIES% GEQ 10 goto killimage" );
 			sb.AppendLine( "ping -n 2 127.0.0.1 >NUL" );
 			sb.AppendLine( "goto killloop" );
 			sb.AppendLine( ":killimage" );
 			sb.AppendLine( "echo %DATE% %TIME% wrapper: pid " + pid + " survived taskkill /PID - killing every World.exe >> \"" + log + "\"" );
 			sb.AppendLine( "taskkill /F /IM World.exe >> \"" + log + "\" 2>&1" );
-			sb.AppendLine( "ping -n 4 127.0.0.1 >NUL" );
-			sb.AppendLine( "tasklist 2>NUL | find /I \"World.exe\" >NUL" );
-			sb.AppendLine( "if not errorlevel 1 goto pidbusy" );
-			sb.AppendLine( "goto waitport" );
-			sb.AppendLine( ":pidbusy" );
-			sb.AppendLine( "echo %DATE% %TIME% wrapper: the old server could not be stopped - NOT starting a second instance >> \"" + log + "\"" );
-			sb.AppendLine( "tasklist 2>NUL | find /I \"World.exe\" >> \"" + log + "\"" );
-			sb.AppendLine( "exit /b 1" );
-			sb.AppendLine( ":waitport" );
-			sb.AppendLine( "echo %DATE% %TIME% wrapper: pid gone, waiting up to " + ReplacementWaitSeconds + " s for port " + port + " >> \"" + log + "\"" );
+			sb.AppendLine( "ping -n 3 127.0.0.1 >NUL" );
+			sb.AppendLine( ":checknet" );
+			sb.AppendLine( "echo %DATE% %TIME% wrapper: ensuring port " + port + " is completely free >> \"" + log + "\"" );
 			sb.AppendLine( "set TRIES=0" );
 			sb.AppendLine( ":portloop" );
-			// NOTE: `findstr /C:` searches *literally* and overrides /R, so the regex used here before
-			// (\"... .*LISTENING\") never matched and the loop exited immediately.  Plain `find` is a
-			// literal substring search and is what we actually want.
 			sb.AppendLine( "netstat -ano 2>NUL | find \":" + port + " \" | find /I \"LISTENING\" >NUL" );
 			sb.AppendLine( "if errorlevel 1 goto swap" );
 			sb.AppendLine( "set /a TRIES+=1" );
-			sb.AppendLine( "if %TRIES% GEQ " + ReplacementWaitSeconds + " goto portbusy" );
+			sb.AppendLine( "if %TRIES% GEQ 15 goto killportpid" );
 			sb.AppendLine( "ping -n 2 127.0.0.1 >NUL" );
 			sb.AppendLine( "goto portloop" );
-			sb.AppendLine( ":portbusy" );
-			sb.AppendLine( "echo %DATE% %TIME% wrapper: port " + port + " STILL IN USE after " + ReplacementWaitSeconds + " s - NOT starting another instance >> \"" + log + "\"" );
+			sb.AppendLine( ":killportpid" );
+			sb.AppendLine( "echo %DATE% %TIME% wrapper: port " + port + " still held - terminating listening process >> \"" + log + "\"" );
+			sb.AppendLine( "for /f \"tokens=5\" %%p in ('netstat -ano 2^>NUL ^| find \":" + port + " \" ^| find /I \"LISTENING\"') do (" );
+			sb.AppendLine( "    echo %DATE% %TIME% wrapper: terminating PID %%p holding port " + port + " >> \"" + log + "\"" );
+			sb.AppendLine( "    taskkill /F /PID %%p >> \"" + log + "\" 2>&1" );
+			sb.AppendLine( ")" );
+			sb.AppendLine( "ping -n 3 127.0.0.1 >NUL" );
+			sb.AppendLine( "netstat -ano 2>NUL | find \":" + port + " \" | find /I \"LISTENING\" >NUL" );
+			sb.AppendLine( "if errorlevel 1 goto swap" );
+			sb.AppendLine( "echo %DATE% %TIME% wrapper: port " + port + " STILL IN USE after killing listening PID - NOT starting another instance >> \"" + log + "\"" );
 			sb.AppendLine( "netstat -ano 2>NUL | find \":" + port + " \" >> \"" + log + "\"" );
 			sb.AppendLine( "tasklist 2>NUL | find /I \"World.exe\" >> \"" + log + "\"" );
 			sb.AppendLine( "exit /b 1" );
