@@ -9,7 +9,7 @@ This document tracks every file created or edited for the Memento Coin / Artefac
 Every source change leaves two trails:
 
 - **Back up first.** Copy the file *before* editing it into `Backups/` (git-ignored) as `<OriginalFileName>.<YYYY-MM-DD-HHMMSS>.bak` — e.g. `Backups/ResourceMods.cs.2026-11-15-135748.bak`. One backup per editing session, and the numbered entry names it (`Backed up as …`).
-- **Record the change.** Add the next numbered entry to `## Change History (newest last)` (bold one-line summary, indented `-` detail bullets, compile result at the end) and update the `## Files Created` / `## Files Edited` tables plus the matching `## Current Behaviour` section when behaviour changes. The last entry is **309**, so the next entry is **310**.
+- **Record the change.** Add the next numbered entry to `## Change History (newest last)` (bold one-line summary, indented `-` detail bullets, compile result at the end) and update the `## Files Created` / `## Files Edited` tables plus the matching `## Current Behaviour` section when behaviour changes. The last entry is **310**, so the next entry is **311**.
 - **Never leave a file without a rollback point.** If an edit ever happens before its backup is taken, snapshot the file immediately afterwards anyway (same naming), note it in the entry, and refresh the snapshot before the next edit.
 
 Paths in the tables are relative to the `World` folder — `World/` in this repository, which mirrors the older standalone copy at `/home/Feesh/World` the tables were first written against.
@@ -1723,6 +1723,17 @@ No other files were modified.
     - Updated `tasklist /FI "PID eq <pid>"` to match the exact PID instead of relying on the image name.
     - Added dynamic PID extraction via `for /f "tokens=5" %%p in ('netstat -ano ... ^| find ":<port> " ^| find /I "LISTENING"')` inside `:killportpid`: if port 2593 is still held by *any* process after the timeout, the wrapper directly resolves the PID holding the port and executes `taskkill /F /PID %%p`.
   - **Verified:** script compilation via `mcs` against `WorldLinux.exe` -> **0 errors** (6501 warnings). Harness verified batch script generation and netstat token extraction. Backed up to `Backups/UpdateServer.cs.2026-12-03-171423.bak`.
+
+310. **Windows restart fix: ShellExecute detachment and reliable start console relaunch** - edited `Source/Scripts/System/Misc/UpdateServer.cs`.
+  - **Root Cause Analysis (Why the server closed and never relaunched):**
+    - `ProcessStartInfo.UseShellExecute = false` with `CreateNoWindow = true` spawned `cmd.exe` as a direct child in the process tree of `World.exe`.
+    - When `taskkill /F /T /PID <pid>` was called, `/T` instructed Windows to terminate the target process and *all child processes in its process tree* - terminating the wrapper script itself before it could swap binaries or launch the replacement.
+    - In addition, executing `start "" /D "<dir>" "<dir>\World.exe"` from a process created with `CREATE_NO_WINDOW` either misidentified the quoted path or failed to allocate a visible console window.
+  - **Fixes Applied:**
+    - Switched wrapper invocation to `UseShellExecute = true` with `WindowStyle = ProcessWindowStyle.Hidden`: this instructs Windows Shell (`explorer.exe` / RPC subsystem) to spawn the wrapper completely outside the server process tree, making it immune to parent termination.
+    - Removed `/T` from the wrapper's taskkill command (`taskkill /F /PID <pid>`), targeting only the server process specifically.
+    - Fixed the relaunch command in the batch script to `start "Ultima Memento" "World.exe" <args>` in the shard working directory, guaranteeing Windows opens a proper visible console window for the new server instance.
+  - **Verified:** script compilation via `mcs` against `WorldLinux.exe` -> **0 errors** (6501 warnings). Generated batch script dumped and inspected end-to-end.
 
 
 

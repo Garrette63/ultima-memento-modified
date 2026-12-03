@@ -586,8 +586,8 @@ namespace Server.Misc
 					psi.Arguments = "/c ping -n 3 127.0.0.1 >NUL & taskkill /F /PID " + pid
 						+ " >> \"" + ExitLogFile + "\" 2>&1";
 					psi.WorkingDirectory = GetWorldDirectory();
-					psi.UseShellExecute = false;
-					psi.CreateNoWindow = true;
+					psi.UseShellExecute = true;
+					psi.WindowStyle = ProcessWindowStyle.Hidden;
 
 					Process.Start( psi );
 
@@ -770,14 +770,8 @@ namespace Server.Misc
 			psi.FileName = GetWindowsShell();
 			psi.Arguments = "/c \"" + script + "\"";
 			psi.WorkingDirectory = world;
-			psi.UseShellExecute = false;
-
-			// The wrapper must NOT share this server's console.  The old console window belongs to the
-			// server process, and the only thing that reliably ends a server that will not end itself
-			// is that window going away - so the wrapper runs detached (hidden), force-kills the old
-			// pid, waits for the port and then opens the replacement in a console window of its own.
-			// A wrapper sharing the console would be killed together with it and never relaunch.
-			psi.CreateNoWindow = true;
+			psi.UseShellExecute = true;
+			psi.WindowStyle = ProcessWindowStyle.Hidden;
 
 			Process.Start( psi );
 		}
@@ -816,7 +810,7 @@ namespace Server.Misc
 			// really finishes it.  The wrapper is a separate, un-attached process, so it can end the
 			// server - and with it the old window - and then open a fresh one.
 			sb.AppendLine( "echo %DATE% %TIME% wrapper: pid " + pid + " did not exit within " + GracefulExitSeconds + " s - force killing it >> \"" + log + "\"" );
-			sb.AppendLine( "taskkill /F /T /PID " + pid + " >> \"" + log + "\" 2>&1" );
+			sb.AppendLine( "taskkill /F /PID " + pid + " >> \"" + log + "\" 2>&1" );
 			sb.AppendLine( "set TRIES=0" );
 			sb.AppendLine( ":killloop" );
 			sb.AppendLine( "tasklist /FI \"PID eq " + pid + "\" 2>NUL | find \"" + pid + "\" >NUL" );
@@ -865,26 +859,25 @@ namespace Server.Misc
 			sb.AppendLine( "goto staged" );
 			sb.AppendLine( ":launch" );
 
-			string exe = Path.Combine( worldDirectory, "World.exe" );
+			string exe = "World.exe";
 
 			sb.AppendLine( "if not exist \"" + exe + "\" goto nolaunch" );
-			sb.AppendLine( "echo %DATE% %TIME% wrapper: opening " + exe + " in a new window >> \"" + log + "\"" );
+			sb.AppendLine( "echo %DATE% %TIME% wrapper: opening " + exe + " in a new console window >> \"" + log + "\"" );
 
-			// A new window, not this batch's console: the old console belongs to the server that was
-			// just killed and must go away with it, so the replacement gets a console of its own.
-			// `start` is given an explicit title ("") so it does not mistake the quoted path for one.
+			// Launch World.exe with an explicit window title in the current working directory.
 			if ( args.Length == 0 )
-				sb.AppendLine( "start \"\" /D \"" + worldDirectory + "\" \"" + exe + "\"" );
+				sb.AppendLine( "start \"Ultima Memento\" \"" + exe + "\"" );
 			else
-				sb.AppendLine( "start \"\" /D \"" + worldDirectory + "\" \"" + exe + "\" " + args );
+				sb.AppendLine( "start \"Ultima Memento\" \"" + exe + "\" " + args );
 
 			sb.AppendLine( "ping -n 3 127.0.0.1 >NUL" );
 			sb.AppendLine( "tasklist 2>NUL | find /I \"World.exe\" >> \"" + log + "\"" );
 			sb.AppendLine( "echo %DATE% %TIME% wrapper: done (a new window was opened for the server) >> \"" + log + "\"" );
 			sb.AppendLine( "exit /b 0" );
 			sb.AppendLine( ":nolaunch" );
-			sb.AppendLine( "echo %DATE% %TIME% wrapper: ERROR - " + exe + " does not exist >> \"" + log + "\"" );
+			sb.AppendLine( "echo %DATE% %TIME% wrapper: ERROR - " + exe + " does not exist in %CD% >> \"" + log + "\"" );
 			sb.AppendLine( "exit /b 1" );
+
 
 			return sb.ToString();
 		}
