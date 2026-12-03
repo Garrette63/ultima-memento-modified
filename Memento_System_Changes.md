@@ -9,7 +9,7 @@ This document tracks every file created or edited for the Memento Coin / Artefac
 Every source change leaves two trails:
 
 - **Back up first.** Copy the file *before* editing it into `Backups/` (git-ignored) as `<OriginalFileName>.<YYYY-MM-DD-HHMMSS>.bak` — e.g. `Backups/ResourceMods.cs.2026-11-15-135748.bak`. One backup per editing session, and the numbered entry names it (`Backed up as …`).
-- **Record the change.** Add the next numbered entry to `## Change History (newest last)` (bold one-line summary, indented `-` detail bullets, compile result at the end) and update the `## Files Created` / `## Files Edited` tables plus the matching `## Current Behaviour` section when behaviour changes. The last entry is **305**, so the next entry is **306**.
+- **Record the change.** Add the next numbered entry to `## Change History (newest last)` (bold one-line summary, indented `-` detail bullets, compile result at the end) and update the `## Files Created` / `## Files Edited` tables plus the matching `## Current Behaviour` section when behaviour changes. The last entry is **306**, so the next entry is **307**.
 - **Never leave a file without a rollback point.** If an edit ever happens before its backup is taken, snapshot the file immediately afterwards anyway (same naming), note it in the entry, and refresh the snapshot before the next edit.
 
 Paths in the tables are relative to the `World` folder — `World/` in this repository, which mirrors the older standalone copy at `/home/Feesh/World` the tables were first written against.
@@ -1681,6 +1681,15 @@ No other files were modified.
   - **Verified:** generated batch inspected (`:swap` -> `:staged` -> `:launch` (direct exec) -> exit-code log -> `:nolaunch`); scripts `mcs` -> **0 errors** (6501 warnings in the current tree). The Windows console behaviour itself cannot be executed on this host.
   - **Note for operators:** closing that console window while the wrapper is waiting will cancel the relaunch (a window close terminates the batch), which is the expected behaviour of closing the server window.
   - **Backups:** `Backups/UpdateServer.cs.2026-12-03-162304.bak` and `Backups/Memento_System_Changes.md.2026-12-03-162304.bak`.
+
+306. **Restart hung at `Restarting the server.` - the graceful shutdown is now bounded, and nothing on the exit path writes to the console** - edited `Source/Scripts/System/Misc/UpdateServer.cs`.
+  - **Report:** `UpdateServer.log` stopped at `16:26:50 Restarting the server.` and the process simply stayed there - no watchdog line, no exit, so the replacement never launched.
+  - **Cause A (inline shutdown):** `Core.Kill()` runs `HandleClosed()` on the timer thread - it waits for in-flight writes and invokes the shutdown handlers. Anything wedging there blocks forever, and because the timer thread is the one that would schedule the fallback, nothing else happens.
+  - **Cause B (console on the exit path):** the previous watchdog called `Console.WriteLine()` *before* `HardExit()`. A console write can block (QuickEdit text selection, a stuck/hidden console), which would explain the complete silence - the watchdog woke up and then blocked before it could terminate anything.
+  - **Fix:** the shutdown now runs on its own thread (`GracefulShutdownForRestart`, deliberately free of console output) and the timer thread waits for it with `shutdown.Join( 20 s )`. If the join times out, the timeout is written to **the file only** and `HardExit(1)` follows unconditionally - reached whether the shutdown returned, threw or stalled. The console-writing `ForceExitIfShutdownStalls` watchdog was deleted.
+  - **Effect:** a restart can no longer outlive its shutdown by more than ~20 s. The wrapper remains the outer backstop (`taskkill /F /PID` at 90 s, #301 / the port wait, #274) and the relaunch now happens in the inherited console (#305).
+  - **Verified:** scripts `mcs` -> **0 errors** (6501 warnings). `HardExit` was already proven to terminate on SIGKILL (#275); `Join(timeout)` + `HardExit` is plain BCL. The Windows console-blocking behaviour cannot be reproduced on this host.
+  - **Backups:** `Backups/UpdateServer.cs.2026-12-03-163002.bak` and `Backups/Memento_System_Changes.md.2026-12-03-163002.bak`.
 
 
 

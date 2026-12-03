@@ -458,67 +458,44 @@ namespace Server.Misc
 			Console.WriteLine( "[UpdateServer] Restarting the server..." );
 			Log( "Restarting the server." );
 
-			// Core.Kill() runs HandleClosed() inline and that waits for any in-flight world write.  If
-			// it wedges, the old process keeps the listen socket open but stops servicing it: players
-			// hang at "authenticating" and the replacement prints "Listener Failed: … (In Use)" and
-			// then runs with no listener at all.  Take the process down regardless.
-			Thread watchdog = new Thread( new ThreadStart( ForceExitIfShutdownStalls ) );
+			// Run the graceful shutdown on its own thread and wait for it with a hard bound:
+			// Core.Kill() -> HandleClosed() waits for in-flight writes and runs the shutdown
+			// handlers, and if any of that wedges the process would otherwise live on holding the
+			// listen socket - which is exactly the "hangs at Restarting the server" case.
+			Thread shutdown = new Thread( new ThreadStart( GracefulShutdownForRestart ) );
 
-			watchdog.IsBackground = true;
-			watchdog.Start();
+			shutdown.IsBackground = true;
+			shutdown.Start();
 
+			if ( !shutdown.Join( (int)ShutdownWatchdog.TotalMilliseconds ) )
+			{
+				// File log only, no console output: a console write can itself block (QuickEdit
+				// selection, stuck window) and must never gate the termination below.
+				Log( string.Format(
+					"Shutdown did not finish within {0} seconds; terminating the process so the replacement can bind.",
+					(int)ShutdownWatchdog.TotalSeconds ) );
+			}
+
+			// Reached when the shutdown returned, threw, or timed out.  Core.Kill() normally ends the
+			// process from inside the thread above, so this is the guaranteed fallback.
+			HardExit( 1 );
+		}
+
+		/// <summary>
+		/// The graceful half of a restarting shutdown, run off the timer thread so it can be waited
+		/// for with a timeout.  Deliberately free of console output.
+		/// </summary>
+		private static void GracefulShutdownForRestart()
+		{
 			try
 			{
 				Core.Kill( false );
 			}
 			catch ( Exception ex )
 			{
-				// Never let a failed kill throw out of the timer callback (that would crash the shard).
 				Log( "Core.Kill failed: " + ex );
-				Console.WriteLine( "[UpdateServer] Core.Kill failed: {0}", ex.Message );
-			}
-
-			// Core.Kill normally takes the process down immediately; this is only a fallback, and it
-			// uses the OS primitive so a wedged managed shutdown cannot leave the socket held.
-			HardExit( 1 );
-		}
-
-		/// <summary>
-		/// Last-resort exit used while shutting down for a restart: if HandleClosed() is still running
-		/// after the watchdog period, terminate anyway so the listening socket is freed for the
-		/// replacement.  The world was already saved before the restart was scheduled.
-		/// </summary>
-		private static void ForceExitIfShutdownStalls()
-		{
-			try
-			{
-				Thread.Sleep( (int)ShutdownWatchdog.TotalMilliseconds );
-
-				string message = string.Format(
-					"Shutdown was still running after {0} seconds; terminating the process so the replacement can bind.",
-					(int)ShutdownWatchdog.TotalSeconds );
-
-				Console.WriteLine( "[UpdateServer] {0}", message );
-				Log( message );
-
-				// A dedicated file as well: the shared log can be locked by whatever the shutdown is
-				// stuck on, and we want this line on disk even then.
-				try
-				{
-					using ( StreamWriter op = new StreamWriter( "Data/Logs/UpdateServer-watchdog.log", true ) )
-						op.WriteLine( "[{0}] {1}", DateTime.Now.ToString( "yyyy-MM-dd HH:mm:ss" ), message );
-				}
-				catch
-				{
-				}
-
-				HardExit( 1 );
-			}
-			catch
-			{
 			}
 		}
-
 		[DllImport( "kernel32.dll" )]
 		private static extern IntPtr GetCurrentProcess();
 
