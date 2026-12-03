@@ -20,6 +20,12 @@ namespace Server.Gumps
 			if ( henchman == null || henchman.Deleted || from == null )
 				return;
 
+			// Stats, skills and resistances are seeded when the deed creates the
+			// henchman. Re-derive them from the owner here, so the panel always
+			// shows the owner's current training (and the gump is the only path
+			// that opens this one).
+			HenchmanFunctions.RefreshFromOwner( henchman );
+
 			m_Henchman = henchman;
 			m_From = from;
 

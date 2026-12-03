@@ -33,6 +33,47 @@ namespace Server.Mobiles
 			Body = myBody;
 			BaseSoundID = nSound;
 
+			if ( nType == 3 )
+			{
+				AI = AIType.AI_Mage;
+				RangeFight = 7;
+				AddItem( new WizardStaff() );
+			}
+			else if ( nType == 2 )
+			{
+				AI = AIType.AI_Archer;
+				RangeFight = 7;
+				AddItem( new Bow() );
+			}
+
+			ApplyOwnerStats( nSkills, nStats );
+
+			ControlSlots = 1;
+
+			SetDamageType( ResistanceType.Physical, 40 );
+			SetDamageType( ResistanceType.Fire, 10 );
+			SetDamageType( ResistanceType.Cold, 10 );
+			SetDamageType( ResistanceType.Poison, 10 );
+			SetDamageType( ResistanceType.Energy, 10 );
+
+			if ( nMounted > 0 )
+			{
+				ActiveSpeed = 0.1;
+				PassiveSpeed = 0.2;
+			}
+		}
+
+		// Everything a creature henchman takes from its owner: the role stat
+		// block plus half of the owner's best non-secondary skill, the nStats
+		// resistance values plus a fifth of that skill (both capped at 70),
+		// VirtualArmor, the nStats damage range and the class skills. The
+		// constructor seeds a fresh henchman with it and RefreshFromOwner
+		// re-runs it for the information gump.
+		private void ApplyOwnerStats( double nSkills, int nStats )
+		{
+			bool mage = ( AI == AIType.AI_Mage );
+			bool archer = ( AI == AIType.AI_Archer );
+
 			int nStr = 100;
 			int nDex = 100;
 			int nInt = 50;
@@ -40,17 +81,63 @@ namespace Server.Mobiles
 			int nProtect = (int)(nStats / 2);
 			int nDamage = (int)(nStats / 10);
 
-			if ( nType == 3 )
+			if ( mage )
 			{
-				AI = AIType.AI_Mage;
-				RangeFight = 7;
-				nStr = 100;
 				nDex = 50;
 				nInt = 100;
 				nArmor = (int)(nStats / 6);
 				nProtect = (int)(nStats / 4);
 				nDamage = (int)(nStats / 7);
+			}
+			else if ( archer )
+			{
+				nArmor = (int)(nStats / 5);
+				nProtect = (int)(nStats / 3);
+			}
 
+			// Creature henchmen cannot be customized or equipped, so they take a
+			// share of their owner's training instead: half of nSkills goes to
+			// the stats, a fifth of it (20%) to the resistances. nSkills is the
+			// owner's highest non-secondary skill (see HenchmanFunctions).
+			int nSkillBonus = (int)( nSkills / 2 );
+			int nResistBonus = (int)( nSkills / 5 );
+
+			if ( nArmor > 70 ){ nArmor = 70; }
+			if ( nProtect > 70 ){ nProtect = 70; }
+
+			// The resist bonus is added after the 70 caps so it stacks directly
+			// on what the str/dex/int total already gives, then the total is
+			// clamped again: no creature henchman resistance exceeds 70.
+			// GetMaxResistance repeats the cap on every later recalculation.
+			nStr = nStr + nSkillBonus;
+			nDex = nDex + nSkillBonus;
+			nInt = nInt + nSkillBonus;
+			nArmor = nArmor + nResistBonus;
+			nProtect = nProtect + nResistBonus;
+
+			if ( nArmor > 70 ){ nArmor = 70; }
+			if ( nProtect > 70 ){ nProtect = 70; }
+
+			SetStr( nStr );
+			SetDex( nDex );
+			SetInt( nInt );
+
+			SetHits( nStr*2 );
+			SetStam( nDex*2 );
+			SetMana( nInt*2 );
+
+			SetDamage( (int)(nDamage/2), nDamage );
+
+			VirtualArmor = (int)(nStats / 5);
+
+			SetResistance( ResistanceType.Physical, nProtect );
+			SetResistance( ResistanceType.Fire, nArmor );
+			SetResistance( ResistanceType.Cold, nArmor );
+			SetResistance( ResistanceType.Poison, nArmor );
+			SetResistance( ResistanceType.Energy, nArmor );
+
+			if ( mage )
+			{
 				SetSkill(SkillName.FistFighting, nSkills );
 				SetSkill(SkillName.Marksmanship, nSkills );
 				SetSkill(SkillName.Focus, nSkills );
@@ -63,20 +150,9 @@ namespace Server.Mobiles
 				SetSkill(SkillName.Poisoning, nSkills );
 				SetSkill(SkillName.Meditation, nSkills );
 				SetSkill(SkillName.Healing, nSkills );
-
-				AddItem( new WizardStaff() );
 			}
-			else if ( nType == 2 )
+			else if ( archer )
 			{
-				AI = AIType.AI_Archer;
-				RangeFight = 7;
-				nStr = 100;
-				nDex = 100;
-				nInt = 50;
-				nArmor = (int)(nStats / 5);
-				nProtect = (int)(nStats / 3);
-				nDamage = (int)(nStats / 10);
-
 				SetSkill(SkillName.FistFighting, nSkills );
 				SetSkill(SkillName.Focus, nSkills );
 				SetSkill(SkillName.MagicResist, nSkills );
@@ -84,8 +160,6 @@ namespace Server.Mobiles
 				SetSkill(SkillName.Anatomy, nSkills );
 				SetSkill(SkillName.Marksmanship, nSkills );
 				SetSkill(SkillName.Healing, nSkills );
-
-				AddItem( new Bow() );
 			}
 			else
 			{
@@ -97,41 +171,23 @@ namespace Server.Mobiles
 				SetSkill(SkillName.Anatomy, nSkills );
 				SetSkill(SkillName.Healing, nSkills );
 			}
+		}
 
-			if ( nArmor > 70 ){ nArmor = 70; }
-			if ( nProtect > 70 ){ nProtect = 70; }
+		// Called by HenchmanFunctions.RefreshFromOwner when the information
+		// gump opens. Stats, resistances and skills are re-applied from the
+		// owner, but the current hit point, stamina and mana pools are kept,
+		// so opening the gump can never heal the henchman.
+		public void RefreshFromOwner( double nSkills, int nStats )
+		{
+			int nHits = Hits;
+			int nStam = Stam;
+			int nMana = Mana;
 
-       	    SetStr( nStr );
-            SetDex( nDex );
-            SetInt( nInt );
+			ApplyOwnerStats( nSkills, nStats );
 
-            SetHits( nStr*2 );
-            SetStam( nDex*2 );
-            SetMana( nInt*2 );
-
-			SetDamage( (int)(nDamage/2), nDamage );
-
-			ControlSlots = 1;
-
-			VirtualArmor = (int)(nStats / 5);
-
-			SetDamageType( ResistanceType.Physical, 40 );
-			SetDamageType( ResistanceType.Fire, 10 );
-			SetDamageType( ResistanceType.Cold, 10 );
-			SetDamageType( ResistanceType.Poison, 10 );
-			SetDamageType( ResistanceType.Energy, 10 );
-
-			SetResistance( ResistanceType.Physical, nProtect );
-			SetResistance( ResistanceType.Fire, nArmor );
-			SetResistance( ResistanceType.Cold, nArmor );
-			SetResistance( ResistanceType.Poison, nArmor );
-			SetResistance( ResistanceType.Energy, nArmor );
-
-			if ( nMounted > 0 )
-			{
-				ActiveSpeed = 0.1;
-				PassiveSpeed = 0.2;
-			}
+			Hits = nHits;
+			Stam = nStam;
+			Mana = nMana;
 		}
 
         public override void OnSpeech( SpeechEventArgs e )
@@ -174,6 +230,15 @@ namespace Server.Mobiles
 		}
 
 		public override bool CanBeRenamedBy( Mobile from ){ return false; }
+
+		// Creature henchmen keep the same 70 resistance ceiling as the human
+		// henchmen. The constructor already clamps its own seeds, and this
+		// override clamps the total on every recalculation (equipment, stat
+		// mods, resist effects), so no bonus can lift a resistance past 70.
+		public override int GetMaxResistance( ResistanceType type )
+		{
+			return 70;
+		}
 
 		// Creature deeds keep their serial like the human ones, and this is also
 		// the path the shard-restart clean-up takes, so make sure the deed does

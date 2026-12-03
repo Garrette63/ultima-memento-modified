@@ -264,19 +264,11 @@ namespace Server.Items
 				int nMounted = 0;
 				if ( from.Mounted == true ){ nMounted = 1; }
 
-				double nSkills = 0.0;
-				for ( int i = 0; i < from.Skills.Length; ++i )
-				{
-					Skill skill = from.Skills[i];
-					if ( skill != null && !skill.IsSecondarySkill() && skill.Base > nSkills )
-						nSkills = skill.Base;
-				}
-
-				// Henchmen should still be useful with their class skills even
-				// when hired by a low-skill character. Every class skill is set
-				// from nSkills below, so this gives all relevant skills a floor.
-				if ( nSkills < 31.0 )
-					nSkills = 31.0;
+				// The highest non-secondary skill of the owner, floored at 31 so a
+				// low-skill character still hires a usable henchman. HenchmanFunctions
+				// owns the calculation because the information gump re-applies the
+				// same value (stats, skills and resistances) when it is opened.
+				double nSkills = HenchmanFunctions.GetOwnerSkill( from );
 
 				int nStats = from.RawStr + from.RawDex + from.RawInt;
 

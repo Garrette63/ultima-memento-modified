@@ -608,6 +608,57 @@ namespace Server.Misc
 			((BaseCreature)henchman).Loyalty = 100;
 		}
 
+		// The highest non-secondary skill of a henchman's owner, floored at 31
+		// so even a low-skill character hires a usable henchman. The deed and
+		// the information gump both go through here, so the value they apply
+		// can never disagree.
+		public static double GetOwnerSkill( Mobile owner )
+		{
+			double nSkills = 0.0;
+
+			for ( int i = 0; i < owner.Skills.Length; ++i )
+			{
+				Skill skill = owner.Skills[i];
+
+				if ( skill != null && !skill.IsSecondarySkill() && skill.Base > nSkills )
+					nSkills = skill.Base;
+			}
+
+			if ( nSkills < 31.0 )
+				nSkills = 31.0;
+
+			return nSkills;
+		}
+
+		// A henchman's stats, skills and resistances are seeded when its deed
+		// creates it. The information gump calls this first, so a henchman
+		// hired before the owner trained further is re-derived from the
+		// owner's current skill and str/dex/int total before it is shown.
+		public static void RefreshFromOwner( Mobile henchman )
+		{
+			BaseCreature bc = henchman as BaseCreature;
+
+			if ( bc == null || bc.Deleted || !bc.Alive || !bc.Controlled )
+				return;
+
+			Mobile owner = bc.ControlMaster;
+
+			if ( owner == null || owner.Deleted )
+				return;
+
+			double nSkills = GetOwnerSkill( owner );
+			int nStats = owner.RawStr + owner.RawDex + owner.RawInt;
+
+			if ( bc is HenchmanMonster )
+				((HenchmanMonster)bc).RefreshFromOwner( nSkills, nStats );
+			else if ( bc is HenchmanFighter )
+				((HenchmanFighter)bc).RefreshFromOwner( nSkills, nStats );
+			else if ( bc is HenchmanArcher )
+				((HenchmanArcher)bc).RefreshFromOwner( nSkills, nStats );
+			else if ( bc is HenchmanWizard )
+				((HenchmanWizard)bc).RefreshFromOwner( nSkills, nStats );
+		}
+
 		// The seeded creature maxima (HitsMax/StamMax/ManaMax) do not include the
 		// AosAttributes pool bonuses, so the three human henchman classes add
 		// BonusHits/BonusStam/BonusMana to their own maxima through here. This

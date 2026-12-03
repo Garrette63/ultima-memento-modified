@@ -17,6 +17,12 @@ namespace Server.Gumps
 			if ( henchman == null || henchman.Deleted || from == null )
 				return;
 
+			// Stats, skills and resistances are seeded when the deed creates the
+			// henchman. Re-derive them from the owner here, so the panel always
+			// shows the owner's current training (and the gump is the only path
+			// that opens this one).
+			HenchmanFunctions.RefreshFromOwner( henchman );
+
 			from.SendSound( 0x4A );
 
 			Closable = true;
@@ -50,12 +56,12 @@ namespace Server.Gumps
 
 			var colAB = new YPosition( 80, 35 );
 
-			AddStatLine( 20, 135, 80, "Strength", string.Format( "{0} + {1}", henchman.RawStr, henchman.Str - henchman.RawStr ), null, color, colAB );
-			AddStatLine( 20, 135, 80, "Dexterity", string.Format( "{0} + {1}", henchman.RawDex, henchman.Dex - henchman.RawDex ), null, color, colAB );
-			AddStatLine( 20, 135, 80, "Intelligence", string.Format( "{0} + {1}", henchman.RawInt, henchman.Int - henchman.RawInt ), null, color, colAB );
-			AddStatLine( 20, 135, 80, "Hits", string.Format( "{0} + {1}", henchman.Hits - AosAttributes.GetValue( henchman, AosAttribute.BonusHits ), AosAttributes.GetValue( henchman, AosAttribute.BonusHits ) ), null, color, colAB );
-			AddStatLine( 20, 135, 80, "Stamina", string.Format( "{0} + {1}", henchman.Stam - AosAttributes.GetValue( henchman, AosAttribute.BonusStam ), AosAttributes.GetValue( henchman, AosAttribute.BonusStam ) ), null, color, colAB );
-			AddStatLine( 20, 135, 80, "Mana", string.Format( "{0} + {1}", henchman.Mana - AosAttributes.GetValue( henchman, AosAttribute.BonusMana ), AosAttributes.GetValue( henchman, AosAttribute.BonusMana ) ), null, color, colAB );
+			AddStatLine( 20, 135, 80, "Strength", FormatStat( henchman.RawStr, henchman.Str - henchman.RawStr ), null, color, colAB );
+			AddStatLine( 20, 135, 80, "Dexterity", FormatStat( henchman.RawDex, henchman.Dex - henchman.RawDex ), null, color, colAB );
+			AddStatLine( 20, 135, 80, "Intelligence", FormatStat( henchman.RawInt, henchman.Int - henchman.RawInt ), null, color, colAB );
+			AddStatLine( 20, 135, 80, "Hits", FormatStat( henchman.Hits - AosAttributes.GetValue( henchman, AosAttribute.BonusHits ), AosAttributes.GetValue( henchman, AosAttribute.BonusHits ) ), null, color, colAB );
+			AddStatLine( 20, 135, 80, "Stamina", FormatStat( henchman.Stam - AosAttributes.GetValue( henchman, AosAttribute.BonusStam ), AosAttributes.GetValue( henchman, AosAttribute.BonusStam ) ), null, color, colAB );
+			AddStatLine( 20, 135, 80, "Mana", FormatStat( henchman.Mana - AosAttributes.GetValue( henchman, AosAttribute.BonusMana ), AosAttributes.GetValue( henchman, AosAttribute.BonusMana ) ), null, color, colAB );
 
 			var colCD = new YPosition( 80, 35 );
 
@@ -78,6 +84,17 @@ namespace Server.Gumps
 			AddStatLine( 500, 615, 80, "Bandage Speed", string.Format( "{0:0.0}s", new DateTime( TimeSpan.FromMilliseconds( BandageSpeedMilliseconds ).Ticks ).ToString( "s.ff" ) ), null, color, colEF );
 			AddStatLine( 500, 615, 80, "Bandages", string.Format( "{0}", henchman.Hunger ), "Bandages this henchman can use to heal themselves.", color, colEF );
 			AddStatLine( 500, 615, 80, "Time Remaining", string.Format( "{0} minutes", (int)( henchman.Fame / 5 ) ), "Approximate time before the henchman leaves.", color, colEF );
+		}
+
+		// Creature henchmen cannot wear gear, so the "+ N" part of a stat line is
+		// normally zero. Show the plain value then, and keep the split only when
+		// a bonus (a GM stat mod, a resist effect) actually exists.
+		private static string FormatStat( int baseValue, int bonus )
+		{
+			if ( bonus == 0 )
+				return baseValue.ToString();
+
+			return string.Format( "{0} + {1}", baseValue, bonus );
 		}
 
 		private static int GetResistance( Mobile m, ResistanceType type )

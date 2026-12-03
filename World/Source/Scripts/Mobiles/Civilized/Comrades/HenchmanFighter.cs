@@ -43,29 +43,13 @@ namespace Server.Mobiles
 			// female while keeping their male body and name.
 			this.Female = ( myBody == 401 );
 
-			int nStr = 100;
-			int nDex = 100;
-			int nInt = 50;
-			int nArmor = (int)(nStats / 4); if ( nArmor > 70 ){ nArmor = 70; }
-			int nProtect = (int)(nStats / 2); if ( nProtect > 70 ){ nProtect = 70; }
-			m_ArmorResistance = nArmor;
-			m_ProtectResistance = nProtect;
-
-       	    SetStr( nStr );
-            SetDex( nDex );
-            SetInt( nInt );
-
-            SetHits( nStr*2 );
-            SetStam( nDex*2 );
-            SetMana( nInt*2 );
+			ApplyOwnerStats( nSkills, nStats );
 
 			// Base damage comes from the equipped weapon, exactly as it does for
 			// a player. DamageMin stays at -1, so BaseWeapon.GetBaseDamageRange
 			// uses the weapon's MinDamage/MaxDamage instead of an nStats range.
 
 			ControlSlots = 1;
-
-			VirtualArmor = (int)(nStats / 5);
 
 			SetDamageType( ResistanceType.Physical, 40 );
 			SetDamageType( ResistanceType.Fire, 10 );
@@ -77,22 +61,68 @@ namespace Server.Mobiles
 			// returned by GetMinResistance instead, so worn gear is only used
 			// when it is higher than them (and the total stays capped at 70).
 
-            SetSkill(SkillName.Swords, nSkills );
-            SetSkill(SkillName.Focus, nSkills );
-            SetSkill(SkillName.Bludgeoning, nSkills );
-            SetSkill(SkillName.Fencing, nSkills );
-            SetSkill(SkillName.MagicResist, nSkills );
-            SetSkill(SkillName.Tactics, nSkills );
-            SetSkill(SkillName.Parry, nSkills );
-            SetSkill(SkillName.Anatomy, nSkills );
-            SetSkill(SkillName.Healing, nSkills );
-
 			if ( nMounted > 0 )
 			{
 				new HenchMount( nMount ).Rider = this;
 				ActiveSpeed = 0.1;
 				PassiveSpeed = 0.2;
 			}
+		}
+
+		// Everything a fighter henchman takes from its owner: the fixed stat
+		// block, the hit point/stamina/mana seeds, the nStats resistance floor,
+		// VirtualArmor and the class skills. The constructor seeds a fresh
+		// henchman with it and RefreshFromOwner re-runs it for the info gump.
+		private void ApplyOwnerStats( double nSkills, int nStats )
+		{
+			int nStr = 100;
+			int nDex = 100;
+			int nInt = 50;
+			int nArmor = (int)(nStats / 4); if ( nArmor > 70 ){ nArmor = 70; }
+			int nProtect = (int)(nStats / 2); if ( nProtect > 70 ){ nProtect = 70; }
+			m_ArmorResistance = nArmor;
+			m_ProtectResistance = nProtect;
+
+			SetStr( nStr );
+			SetDex( nDex );
+			SetInt( nInt );
+
+			SetHits( nStr*2 );
+			SetStam( nDex*2 );
+			SetMana( nInt*2 );
+
+			VirtualArmor = (int)(nStats / 5);
+
+			// The two floor fields feed GetMinResistance, so the cached totals
+			// have to be invalidated after they change.
+			UpdateResistances();
+
+			SetSkill(SkillName.Swords, nSkills );
+			SetSkill(SkillName.Focus, nSkills );
+			SetSkill(SkillName.Bludgeoning, nSkills );
+			SetSkill(SkillName.Fencing, nSkills );
+			SetSkill(SkillName.MagicResist, nSkills );
+			SetSkill(SkillName.Tactics, nSkills );
+			SetSkill(SkillName.Parry, nSkills );
+			SetSkill(SkillName.Anatomy, nSkills );
+			SetSkill(SkillName.Healing, nSkills );
+		}
+
+		// Called by HenchmanFunctions.RefreshFromOwner when the information
+		// gump opens. Stats, resistances and skills are re-applied from the
+		// owner, but the current hit point, stamina and mana pools are kept,
+		// so opening the gump can never heal the henchman.
+		public void RefreshFromOwner( double nSkills, int nStats )
+		{
+			int nHits = Hits;
+			int nStam = Stam;
+			int nMana = Mana;
+
+			ApplyOwnerStats( nSkills, nStats );
+
+			Hits = nHits;
+			Stam = nStam;
+			Mana = nMana;
 		}
 
         public override void OnSpeech( SpeechEventArgs e )
