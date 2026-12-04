@@ -369,8 +369,9 @@ namespace Server.Mobiles
 				}
 				case 4:
 				{
-					// The barkeep is moved onto the player's tile; the menu is sent
-					// again so the new position can be checked straight away.
+					// The barkeep is moved onto the player's tile — only inside the
+					// house land the lawn/yard tools allow — and the menu is sent again
+					// so the new position can be checked straight away.
 					m_Barkeeper.RelocateBarkeep( m_From );
 					SendMain();
 					break;

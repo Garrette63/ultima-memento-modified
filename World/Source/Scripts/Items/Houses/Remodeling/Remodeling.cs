@@ -30,6 +30,25 @@ namespace Server.Misc
         //take 10 seconds, set it to 15.
         public static int SecondsToCleanup = 30;
 
+		// The lawn/yard boundary: the house footprint (MultiComponentList bounds)
+		// grown by Left/Right/Front/Back. Both the lawn/yard tools (LawnTarget) and
+		// the barkeep's "Relocate Barkeep" option use this one test, so the two
+		// always allow exactly the same land.
+		public static bool IsWithinHouseLand( BaseHouse house, Point3D loc )
+		{
+			if ( house == null )
+				return false;
+
+			MultiComponentList mcl = house.Components;
+
+			int minX = house.X + mcl.Min.X - Left;
+			int minY = house.Y + mcl.Min.Y - Back;
+			int maxX = house.X + mcl.Min.X + mcl.Width + Right;
+			int maxY = house.Y + mcl.Min.Y + mcl.Height + Front;
+
+			return ( loc.X >= minX && loc.X <= maxX && loc.Y >= minY && loc.Y <= maxY );
+		}
+
 		public static int ItemColor( string name, int item )
 		{
 			int color = 0;

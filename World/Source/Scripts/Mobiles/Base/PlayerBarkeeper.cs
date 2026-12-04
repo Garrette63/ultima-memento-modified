@@ -396,17 +396,34 @@ namespace Server.Mobiles
 		}
 
 		// "Relocate Barkeep": move the NPC onto the owner's tile and turn it the same
-		// way. The house association only changes when the new spot is inside a house
-		// the relocating owner owns — BaseHouse deletes every barkeep in its list when
-		// it decays, so a barkeep parked in somebody else's house must not join that
-		// list. A spot outside the owner's houses keeps the previous association.
-		public void RelocateBarkeep( Mobile from )
+		// way, but only inside the barkeep's own house land. The distance limit is the
+		// lawn/yard tools' one (Remodeling.IsWithinHouseLand: the house footprint grown
+		// by Remodeling.Left/Right/Front/Back, 15 tiles per side), and the player has to
+		// own or co-own that house — the same pair of tests LawnTarget.ValidatePlacement
+		// runs before it lets a yard item be placed.
+		// The house association only changes when the new spot is inside a house the
+		// relocating owner owns — BaseHouse deletes every barkeep in its list when it
+		// decays, so a barkeep parked in somebody else's house must not join that list.
+		public bool RelocateBarkeep( Mobile from )
 		{
 			if ( !IsOwner( from ) || from.Deleted || from.Map == null || from.Map == Map.Internal )
-				return;
+				return false;
 
 			if ( Deleted || Map == Map.Internal )
-				return;
+				return false;
+
+			// The house the barkeep is standing in, or the house it is registered to
+			// when it is already out on the yard.
+			BaseHouse land = BaseHouse.FindHouseAt( this );
+
+			if ( land == null )
+				land = House;
+
+			if ( land == null || !land.IsCoOwner( from ) || !Server.Misc.Remodeling.IsWithinHouseLand( land, from.Location ) )
+			{
+				from.SendMessage( "You can only relocate your barkeep within your land!" );
+				return false;
+			}
 
 			Direction = from.Direction & Direction.Mask;
 
@@ -422,6 +439,7 @@ namespace Server.Mobiles
 				House = house;
 
 			ProcessDelta();
+			return true;
 		}
 
 		// "Vending": flips the tavern stock on or off. LoadSBInfo rebuilds the buy
