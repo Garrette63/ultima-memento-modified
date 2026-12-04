@@ -782,7 +782,11 @@ namespace Server.Mobiles
 				case 2:
 				case 1:
 				{
-					House = (BaseHouse) reader.ReadItem();
+					// Defensive cast: a house serial that was reused by a non-house item
+					// would throw InvalidCastException here, and a throw in Deserialize
+					// aborts the whole world load (World.Load then offers to delete every
+					// object of that type). A missing house only drops the association.
+					House = ( reader.ReadItem() as BaseHouse );
 
 					goto case 0;
 				}

@@ -146,6 +146,27 @@ namespace Server.Misc
 					hairCleanup[i].ConvertHair();
 			}
 
+			// Every mobile a house still holds in InternalizedVendors is player property
+			// the owner can reclaim from the house sign, not a stray spawn. Collect them
+			// first so the sweep below can skip a O(n) search per creature.
+			List<Mobile> houseHeld = new List<Mobile>();
+
+			foreach ( Item item in World.Items.Values )
+			{
+				BaseHouse house = item as BaseHouse;
+
+				if ( house == null || house.InternalizedVendors == null )
+					continue;
+
+				for ( int i = 0; i < house.InternalizedVendors.Count; ++i )
+				{
+					Mobile held = house.InternalizedVendors[i] as Mobile;
+
+					if ( held != null )
+						houseHeld.Add( held );
+				}
+			}
+
 			ArrayList cleanup = new ArrayList();
 			foreach ( Mobile creature in World.Mobiles.Values )
 			{
@@ -153,6 +174,16 @@ namespace Server.Misc
 				{
 					if (((BaseCreature)creature).IsStabled){} // DO NOTHING
 					else if ( creature is BaseMount && ((BaseMount)creature).Rider != null ){} // DO NOTHING
+					// A house barkeep is a BaseCreature, and BaseHouse deliberately parks
+					// barkeeps in Map.Internal while a house is moved, customized, or when
+					// no free spot is available (MoveAllToCrate / RestoreRelocatedEntities).
+					// They stay in the house's InternalizedVendors list for the owner to
+					// reclaim, so they must never be swept away as stray spawns. PlayerVendor
+					// is a plain Mobile and was never affected; this asymmetry is what made
+					// an internalized barkeep disappear on the first restart after it was
+					// parked.
+					else if ( creature is PlayerBarkeeper ){} // DO NOTHING
+					else if ( houseHeld.Contains( creature ) ){} // DO NOTHING
 					else { cleanup.Add( creature ); }
 				}
 			}
