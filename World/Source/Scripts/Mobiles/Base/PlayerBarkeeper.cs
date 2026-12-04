@@ -143,6 +143,10 @@ namespace Server.Mobiles
 		private BaseHouse m_House;
 		private string m_TipMessage;
 
+		// Whether the barkeep keeps the tavern stock. Vanilla tied the shop to the
+		// job title, #311 made it always on and #312 gives the owner a switch.
+		private bool m_Vending = true;
+
 		private BarkeeperRumor[] m_Rumors;
 
 		[CommandProperty( AccessLevel.GameMaster )]
@@ -172,6 +176,21 @@ namespace Server.Mobiles
 		{
 			get{ return m_TipMessage; }
 			set{ m_TipMessage = value; }
+		}
+
+		// Owner switch behind the main menu's "Vending: Enabled/Disabled" row.
+		[CommandProperty( AccessLevel.GameMaster )]
+		public bool Vending
+		{
+			get{ return m_Vending; }
+			set
+			{
+				if ( m_Vending == value )
+					return;
+
+				m_Vending = value;
+				LoadSBInfo();
+			}
 		}
 
 		public override bool IsActiveBuyer{ get{ return false; } }
@@ -273,7 +292,7 @@ namespace Server.Mobiles
 						if ( message == null || (message = message.Trim()).Length == 0 )
 							continue;
 
-						PublicOverheadMessage( MessageType.Regular, 0x3B2, false, message );
+						PublicOverheadMessage( MessageType.Regular, SpeechHue, false, message );
 					}
 				}
 			}
@@ -287,7 +306,7 @@ namespace Server.Mobiles
 
 				if ( g.Amount > 50 )
 				{
-					PrivateOverheadMessage( MessageType.Regular, 0x3B2, false, "I cannot accept so large a tip!", from.NetState );
+					PrivateOverheadMessage( MessageType.Regular, SpeechHue, false, "I cannot accept so large a tip!", from.NetState );
 				}
 				else
 				{
@@ -295,12 +314,12 @@ namespace Server.Mobiles
 
 					if ( tip == null || (tip = tip.Trim()).Length == 0 )
 					{
-						PrivateOverheadMessage( MessageType.Regular, 0x3B2, false, "It would not be fair of me to take your money and not offer you information in return.", from.NetState );
+						PrivateOverheadMessage( MessageType.Regular, SpeechHue, false, "It would not be fair of me to take your money and not offer you information in return.", from.NetState );
 					}
 					else
 					{
 						Direction = GetDirectionTo( from );
-						PrivateOverheadMessage( MessageType.Regular, 0x3B2, false, tip, from.NetState );
+						PrivateOverheadMessage( MessageType.Regular, SpeechHue, false, tip, from.NetState );
 
 						g.Delete();
 						return true;
@@ -335,6 +354,9 @@ namespace Server.Mobiles
 			if ( !IsOwner( from ) )
 				return;
 
+			// Every barkeep window is rebuilt from the current state, so a copy left
+			// open from an earlier visit is dropped before the menu is sent again.
+			BarkeeperGumpBase.CloseAll( from );
 			from.SendGump( new BarkeeperGump( from, this ) );
 		}
 
@@ -343,13 +365,54 @@ namespace Server.Mobiles
 			Delete();
 		}
 
+		// "Relocate Barkeep": move the NPC onto the owner's tile and turn it the same
+		// way. The house association only changes when the new spot is inside a house
+		// the relocating owner owns — BaseHouse deletes every barkeep in its list when
+		// it decays, so a barkeep parked in somebody else's house must not join that
+		// list. A spot outside the owner's houses keeps the previous association.
+		public void RelocateBarkeep( Mobile from )
+		{
+			if ( !IsOwner( from ) || from.Deleted || from.Map == null || from.Map == Map.Internal )
+				return;
+
+			if ( Deleted || Map == Map.Internal )
+				return;
+
+			Direction = from.Direction & Direction.Mask;
+
+			MoveToWorld( from.Location, from.Map );
+
+			// DisallowAllMoves keeps the vendor AI in place, but its home point is
+			// moved too so any stray "return home" logic stays at the new spot.
+			Home = from.Location;
+
+			BaseHouse house = BaseHouse.FindHouseAt( this );
+
+			if ( house != null && house != House && house.IsOwner( from ) )
+				House = house;
+
+			ProcessDelta();
+		}
+
+		// "Vending": flips the tavern stock on or off. LoadSBInfo rebuilds the buy
+		// and sell lists immediately, so the barkeep stops (or resumes) trading on
+		// the spot.
+		public void ToggleVending( Mobile from )
+		{
+			if ( !IsOwner( from ) )
+				return;
+
+			m_Vending = !m_Vending;
+			LoadSBInfo();
+		}
+
 		public void BeginChangeRumor( Mobile from, int index )
 		{
-			if ( index < 0 || index >= m_Rumors.Length )
+			if ( index < 0 || index >= m_Rumors.Length || !IsOwner( from ) )
 				return;
 
 			from.Prompt = new ChangeRumorMessagePrompt( this, index );
-			PrivateOverheadMessage( MessageType.Regular, 0x3B2, false, "Say what news you would like me to tell our guests.", from.NetState );
+			PrivateOverheadMessage( MessageType.Regular, SpeechHue, false, "Say what news you would like me to tell our guests.", from.NetState );
 		}
 
 		public void EndChangeRumor( Mobile from, int index, string text )
@@ -363,7 +426,7 @@ namespace Server.Mobiles
 				m_Rumors[index].Message = text;
 
 			from.Prompt = new ChangeRumorKeywordPrompt( this, index );
-			PrivateOverheadMessage( MessageType.Regular, 0x3B2, false, "What keyword should a guest say to me to get this news?", from.NetState );
+			PrivateOverheadMessage( MessageType.Regular, SpeechHue, false, "What keyword should a guest say to me to get this news?", from.NetState );
 		}
 
 		public void EndChangeKeyword( Mobile from, int index, string text )
@@ -376,12 +439,14 @@ namespace Server.Mobiles
 			else
 				m_Rumors[index].Keyword = text;
 
-			PrivateOverheadMessage( MessageType.Regular, 0x3B2, false, "I'll pass on the message.", from.NetState );
+			PrivateOverheadMessage( MessageType.Regular, SpeechHue, false, "I'll pass on the message.", from.NetState );
+
+			ReopenMessageMenu( from );
 		}
 
 		public void RemoveRumor( Mobile from, int index )
 		{
-			if ( index < 0 || index >= m_Rumors.Length )
+			if ( index < 0 || index >= m_Rumors.Length || !IsOwner( from ) )
 				return;
 
 			m_Rumors[index] = null;
@@ -389,68 +454,227 @@ namespace Server.Mobiles
 
 		public void BeginChangeTip( Mobile from )
 		{
+			if ( !IsOwner( from ) )
+				return;
+
 			from.Prompt = new ChangeTipMessagePrompt( this );
-			PrivateOverheadMessage( MessageType.Regular, 0x3B2, false, "Say what you want me to tell guests when they give me a good tip.", from.NetState );
+			PrivateOverheadMessage( MessageType.Regular, SpeechHue, false, "Say what you want me to tell guests when they give me a good tip.", from.NetState );
 		}
 
 		public void EndChangeTip( Mobile from, string text )
 		{
 			m_TipMessage = text;
-			PrivateOverheadMessage( MessageType.Regular, 0x3B2, false, "I'll say that to anyone who gives me a good tip.", from.NetState );
+			PrivateOverheadMessage( MessageType.Regular, SpeechHue, false, "I'll say that to anyone who gives me a good tip.", from.NetState );
+
+			ReopenMessageMenu( from );
 		}
 
 		public void RemoveTip( Mobile from )
 		{
+			if ( !IsOwner( from ) )
+				return;
+
 			m_TipMessage = null;
 		}
 
-		public void BeginChangeTitle( Mobile from )
+		// The prompt window replaces the menu, so the Message Control sub-menu is
+		// sent again once a message or tip has been saved.
+		private void ReopenMessageMenu( Mobile from )
 		{
-			from.SendGump( new BarkeeperTitleGump( from, this ) );
+			BarkeeperGumpBase.CloseAll( from );
+
+			if ( IsOwner( from ) )
+				from.SendGump( new BarkeeperMessageGump( from, this ) );
 		}
 
-		public void EndChangeTitle( Mobile from, string title, bool vendor )
+		// The "Title" list is gone: the owner types a name and a title in the
+		// Name & Title panel, exactly like the henchman customization. Both values
+		// live on the mobile, so they are saved with the barkeep automatically.
+		public void EndChangeName( Mobile from, string name, string title )
 		{
-			this.Title = title;
-
-			LoadSBInfo();
+			Name = name;
+			Title = title;
+			InvalidateProperties();
 		}
 
-		public void CancelChangeTitle( Mobile from )
+		// Chat colour: the confirmed hue becomes SpeechHue, and the barkeep speaks
+		// one of the same three lines the henchman customization uses so the player
+		// sees the colour in the NPC's own overhead text straight away.
+		public void EndChangeChatHue( Mobile from, int hue )
 		{
-			from.SendGump( new BarkeeperGump( from, this ) );
+			SpeechHue = hue;
+
+			Say( ChatLines[Utility.Random( ChatLines.Length )] );
+			from.SendSound( 0x248 );
 		}
 
-		public void BeginChangeAppearance( Mobile from )
+		private static readonly string[] ChatLines = new string[]
 		{
-			from.CloseGump( typeof( PlayerVendorCustomizeGump ) );
-			from.SendGump( new PlayerVendorCustomizeGump( this, from ) );
+			"Ever notice no one has ever seen a baby mongbat?",
+			"What does 'recsu recdu' even mean?",
+			"Lovely weather we're having."
+		};
+
+		public void SetHair( int itemID, int hue )
+		{
+			if ( hue <= 0 )
+				hue = 1102;
+
+			// Zero first so the client is told about the change even when the new
+			// style is the one already worn (the henchman gumps do the same).
+			HairItemID = 0;
+			ProcessDelta();
+			HairItemID = itemID;
+			HairHue = hue;
+			ProcessDelta();
 		}
 
-		public void ChangeGender( Mobile from )
+		public void SetFacialHair( int itemID, int hue )
 		{
-			Female = !Female;
+			if ( Female && itemID != 0 )
+				return;
 
-			if ( Female )
+			if ( hue <= 0 )
+				hue = ( HairHue > 0 ? HairHue : 1102 );
+
+			FacialHairItemID = 0;
+			ProcessDelta();
+			FacialHairItemID = itemID;
+			FacialHairHue = hue;
+			ProcessDelta();
+		}
+
+		public void SetSkin( int hue )
+		{
+			Hue = hue;
+			ProcessDelta();
+		}
+
+		// Gender no longer renames the NPC. A female barkeep can wear female-only
+		// armour and clothing now that the owner can dress the paperdoll, so a
+		// switch to male is refused while such a piece is worn (same rule as the
+		// henchman gender panel).
+		public bool SetGender( Mobile from, bool female )
+		{
+			if ( Female == female )
+				return true;
+
+			if ( !female && HasFemaleOnlyGear() )
+				return false;
+
+			Female = female;
+			BodyValue = ( female ? 401 : 400 );
+
+			if ( female )
 			{
-				Body = 401;
-				Name = NameList.RandomName( "female" );
-
 				FacialHairItemID = 0;
+				FacialHairHue = 0;
 			}
-			else
+
+			ProcessDelta();
+			ResendBodyToClients();
+			return true;
+		}
+
+		public bool HasFemaleOnlyGear()
+		{
+			foreach ( Item item in this.Items )
 			{
-				Body = 400;
-				Name = NameList.RandomName( "male" );
+				BaseArmor armor = item as BaseArmor;
+
+				if ( armor != null && !armor.AllowMaleWearer )
+					return true;
+
+				BaseClothing clothing = item as BaseClothing;
+
+				if ( clothing != null && !clothing.AllowMaleWearer )
+					return true;
 			}
+
+			return false;
+		}
+
+		// The client only recomputes its cached Mobile.IsFemale when it creates a
+		// mobile, so a body-only update leaves the paperdoll on the old gender. The
+		// remove/re-add makes it rebuild the NPC from the current body (see #227).
+		public void ResendBodyToClients()
+		{
+			if ( Deleted )
+				return;
+
+			SendRemovePacket();
+			SendIncomingPacket();
+		}
+
+		// Owners may add and remove gear on the barkeep's paperdoll. Base Mobile only
+		// allows self/GM, which rejects every owner equip request (0x75), lift and
+		// paperdoll drop; PlayerVendor, Mannequin and the henchmen all override the
+		// same three methods for their owners.
+		public override bool AllowEquipFrom( Mobile mob )
+		{
+			if ( IsOwner( mob ) )
+				return true;
+
+			return base.AllowEquipFrom( mob );
+		}
+
+		public override bool CheckNonlocalLift( Mobile from, Item item )
+		{
+			if ( IsOwner( from ) )
+				return true;
+
+			return base.CheckNonlocalLift( from, item );
+		}
+
+		public override bool CheckNonlocalDrop( Mobile from, Item item, Item target )
+		{
+			if ( IsOwner( from ) )
+				return true;
+
+			return base.CheckNonlocalDrop( from, item, target );
+		}
+
+		// The hair, facial hair and mount slots belong to the appearance panels and
+		// the mount system, and a container would turn the barkeep into a pack
+		// animal, so paperdoll drops only ever attach ordinary gear.
+		public override bool EquipItem( Item item )
+		{
+			if ( item == null || item.Deleted || item is Container )
+				return false;
+
+			Layer layer = item.Layer;
+
+			if ( layer == Layer.Invalid || layer == Layer.Hair || layer == Layer.FacialHair || layer == Layer.Mount || layer == Layer.Backpack )
+				return false;
+
+			return base.EquipItem( item );
+		}
+
+		// A drop straight onto the barkeep is treated as "put this on" for the
+		// owner, so a piece the client does not turn into a paperdoll equip request
+		// still lands on the NPC instead of bouncing. Gold keeps the tip handling in
+		// CheckGold, and occupied layers are left to bounce so nothing is replaced
+		// behind the player's back.
+		public override bool OnDragDrop( Mobile from, Item dropped )
+		{
+			if ( IsOwner( from ) && dropped != null && !dropped.Deleted && !( dropped is Gold )
+				&& dropped.Layer != Layer.Invalid && FindItemOnLayer( dropped.Layer ) == null )
+			{
+				if ( EquipItem( dropped ) )
+					return true;
+			}
+
+			return base.OnDragDrop( from, dropped );
 		}
 
 		private List<SBInfo> m_SBInfos = new List<SBInfo>(); 
 		protected override List<SBInfo> SBInfos{ get { return m_SBInfos; } } 
 
+		// The free-form title no longer decides whether the barkeep sells food and
+		// drink; the owner's Vending switch does (#312), and it starts enabled.
 		public override void InitSBInfo( Mobile m )
 		{
-			if ( Title == "the waiter" || Title == "the barkeeper" || Title == "the baker" || Title == "the innkeeper" || Title == "the chef" )
+			if ( m_Vending )
 			{
 				if ( m_SBInfos.Count == 0 )
 					m_SBInfos.Add( new MyStock() );
@@ -501,7 +725,7 @@ namespace Server.Mobiles
 		{
 			base.Serialize( writer );
 
-			writer.Write( (int) 1 ); // version;
+			writer.Write( (int) 2 ); // version;
 
 			writer.Write( (Item) m_House );
 
@@ -513,6 +737,8 @@ namespace Server.Mobiles
 				BarkeeperRumor.Serialize( writer, m_Rumors[i] );
 
 			writer.Write( (string) m_TipMessage );
+
+			writer.Write( (bool) m_Vending );
 		}
 
 		public override void Deserialize( GenericReader reader )
@@ -523,6 +749,7 @@ namespace Server.Mobiles
 
 			switch ( version )
 			{
+				case 2:
 				case 1:
 				{
 					House = (BaseHouse) reader.ReadItem();
@@ -544,6 +771,11 @@ namespace Server.Mobiles
 				}
 			}
 
+			// Version 2 added the Vending switch. Older barkeeps keep selling, which
+			// is exactly what #311 made them do.
+			if ( version >= 2 )
+				m_Vending = reader.ReadBool();
+
 			if ( version < 1 )
 				Timer.DelayCall( TimeSpan.Zero, new TimerCallback( UpgradeFromVersion0 ) );
 		}
@@ -551,430 +783,6 @@ namespace Server.Mobiles
 		private void UpgradeFromVersion0()
 		{
 			House = BaseHouse.FindHouseAt( this );
-		}
-	}
-
-	public class BarkeeperTitleGump : Gump
-	{
-		private Mobile m_From;
-		private PlayerBarkeeper m_Barkeeper;
-
-		private class Entry
-		{
-			public string m_Description;
-			public string m_Title;
-			public bool m_Vendor;
-
-			public Entry( string desc ) : this( desc, String.Format( "the {0}", desc.ToLower() ), false )
-			{
-			}
-
-			public Entry( string desc, bool vendor ) : this( desc, String.Format( "the {0}", desc.ToLower() ), vendor )
-			{
-			}
-
-			public Entry( string desc, string title, bool vendor )
-			{
-				m_Description = desc;
-				m_Title = title;
-				m_Vendor = vendor;
-			}
-		}
-
-		private static Entry[] m_Entries = new Entry[]
-			{
-				new Entry( "Alchemist" ),
-				new Entry( "Tamer" ),
-				new Entry( "Apothecary" ),
-				new Entry( "Artist" ),
-				new Entry( "Baker", true ),
-				new Entry( "Bard" ),
-				new Entry( "Barkeep", "the barkeeper", true ),
-				new Entry( "Beggar" ),
-				new Entry( "Blacksmith" ),
-				new Entry( "Bounty Hunter" ),
-				new Entry( "Brigand" ),
-				new Entry( "Butler" ),
-				new Entry( "Carpenter" ),
-				new Entry( "Chef", true ),
-				new Entry( "Commander" ),
-				new Entry( "Curator" ),
-				new Entry( "Drunkard" ),
-				new Entry( "Farmer" ),
-				new Entry( "Fisherman" ),
-				new Entry( "Gambler" ),
-				new Entry( "Gypsy" ),
-				new Entry( "Herald" ),
-				new Entry( "Herbalist" ),
-				new Entry( "Hermit" ),
-				new Entry( "Innkeeper", true ),
-				new Entry( "Jailor" ),
-				new Entry( "Jester" ),
-				new Entry( "Librarian" ),
-				new Entry( "Mage" ),
-				new Entry( "Mercenary" ),
-				new Entry( "Merchant" ),
-				new Entry( "Messenger" ),
-				new Entry( "Miner" ),
-				new Entry( "Monk" ),
-				new Entry( "Noble" ),
-				new Entry( "Paladin" ),
-				new Entry( "Peasant" ),
-				new Entry( "Pirate" ),
-				new Entry( "Prisoner" ),
-				new Entry( "Prophet" ),
-				new Entry( "Ranger" ),
-				new Entry( "Sage" ),
-				new Entry( "Sailor" ),
-				new Entry( "Scholar" ),
-				new Entry( "Scribe" ),
-				new Entry( "Sentry" ),
-				new Entry( "Servant" ),
-				new Entry( "Shepherd" ),
-				new Entry( "Soothsayer" ),
-				new Entry( "Stoic" ),
-				new Entry( "Storyteller" ),
-				new Entry( "Tailor" ),
-				new Entry( "Thief" ),
-				new Entry( "Tinker" ),
-				new Entry( "Town Crier" ),
-				new Entry( "Treasure Hunter" ),
-				new Entry( "Waiter", true ),
-				new Entry( "Warrior" ),
-				new Entry( "Watchman" ),
-				new Entry( "No Title", null, false )
-			};
-
-		private void RenderBackground( Mobile from )
-		{
-			AddPage( 0 );
-
-			int clr = 0; if ( from is PlayerMobile && Server.Misc.PlayerSettings.GetGumpHue( (PlayerMobile)from ) > 0 ){ clr = 2931; }
-
-			AddImage( 22, 22, 10464, clr );
-
-			AddHtml( 223, 32, 200, 40, "BARKEEP CUSTOMIZATION MENU", false, false );
-
-			AddImage( 80, 398, 2151 );
-			AddItem( 72, 406, 2543 );
-
-			AddHtml( 110, 412, 180, 25, "sells food and drink", false, false );
-		}
-
-		private void RenderPage( Entry[] entries, int page )
-		{
-			AddPage( 1 + page );
-
-			AddHtml( 430, 70, 180, 25, String.Format( "Page {0} of {1}", page + 1, (entries.Length + 19) / 20 ), false, false );
-
-			for ( int count = 0, i = (page * 20); count < 20 && i < entries.Length; ++count, ++i )
-			{
-				Entry entry = entries[i];
-
-				AddButton( 80 + ((count / 10) * 260), 100 + ((count % 10) * 30), 4005, 4007, 2 + i, GumpButtonType.Reply, 0 );
-				AddHtml( 120 + ((count / 10) * 260), 100 + ((count % 10) * 30), entry.m_Vendor ? 148 : 180, 25, entry.m_Description, true, false );
-
-				if ( entry.m_Vendor )
-				{
-					AddImage( 270 + ((count / 10) * 260), 98 + ((count % 10) * 30), 2151 );
-					AddItem( 262 + ((count / 10) * 260), 106 + ((count % 10) * 30), 2543 );
-				}
-			}
-
-			AddButton( 340, 400, 4005, 4007, 0, GumpButtonType.Page, 1 + ((page + 1) % ((entries.Length + 19) / 20)) );
-			AddHtml( 380, 400, 180, 25, "More Job Titles", false, false );
-
-			AddButton( 338, 437, 4014, 4016, 1, GumpButtonType.Reply, 0 );
-			AddHtml( 290, 440, 35, 40, "Back", false, false );
-		}
-
-		public BarkeeperTitleGump( Mobile from, PlayerBarkeeper barkeeper ) : base( 0, 0 )
-		{
-			m_From = from;
-			m_Barkeeper = barkeeper;
-
-			from.CloseGump( typeof( BarkeeperGump ) );
-			from.CloseGump( typeof( BarkeeperTitleGump ) );
-
-			Entry[] entries = m_Entries;
-
-			RenderBackground( from );
-
-			int pageCount = (entries.Length + 19) / 20;
-
-			for ( int i = 0; i < pageCount; ++i )
-				RenderPage( entries, i );
-		}
-
-		public override void OnResponse( NetState sender, RelayInfo info )
-		{
-			int buttonID = info.ButtonID;
-
-			if ( buttonID > 0 )
-			{
-				--buttonID;
-
-				if ( buttonID > 0 )
-				{
-					--buttonID;
-
-					if ( buttonID >= 0 && buttonID < m_Entries.Length )
-						m_Barkeeper.EndChangeTitle( m_From, m_Entries[buttonID].m_Title, m_Entries[buttonID].m_Vendor );
-				}
-				else
-				{
-					m_Barkeeper.CancelChangeTitle( m_From );
-				}
-			}
-		}
-	}
-
-	public class BarkeeperGump : Gump
-	{
-		private Mobile m_From;
-		private PlayerBarkeeper m_Barkeeper;
-
-		public void RenderBackground( Mobile from )
-		{
-			int clr = 0; if ( from is PlayerMobile && Server.Misc.PlayerSettings.GetGumpHue( (PlayerMobile)from ) > 0 ){ clr = 2931; }
-
-			AddPage( 0 );
-
-			AddImage( 22, 22, 10464, clr );
-
-			AddHtml( 223, 32, 200, 40, "BARKEEP CUSTOMIZATION MENU", false, false );
-		}
-
-		public void RenderCategories()
-		{
-			AddPage( 1 );
-
-			AddButton( 130, 120, 4005, 4007, 0, GumpButtonType.Page, 2 );
-			AddHtml( 170, 120, 200, 40, "Message Control", false, false );
-
-			AddButton( 130, 200, 4005, 4007, 0, GumpButtonType.Page, 8 );
-			AddHtml( 170, 200, 200, 40, "Customize your barkeep", false, false );
-
-			AddButton( 130, 280, 4005, 4007, 0, GumpButtonType.Page, 3 );
-			AddHtml( 170, 280, 200, 40, "Dismiss your barkeep", false, false );
-
-			AddButton( 338, 437, 4014, 4016, 0, GumpButtonType.Reply, 0 );
-			AddHtml( 290, 440, 35, 40, "Back", false, false );
-		}
-
-		public void RenderMessageManagement()
-		{
-			AddPage( 2 );
-
-			AddButton( 130, 120, 4005, 4007, 0, GumpButtonType.Page, 4 );
-			AddHtml( 170, 120, 380, 20, "Add or change a message and keyword", false, false );
-
-			AddButton( 130, 200, 4005, 4007, 0, GumpButtonType.Page, 5 );
-			AddHtml( 170, 200, 380, 20, "Remove a message and keyword from your barkeep", false, false );
-
-			AddButton( 130, 280, 4005, 4007, 0, GumpButtonType.Page, 6 );
-			AddHtml( 170, 280, 380, 20, "Add or change your barkeeper's tip message", false, false );
-
-			AddButton( 130, 360, 4005, 4007, 0, GumpButtonType.Page, 7 );
-			AddHtml( 170, 360, 380, 20, "Delete your barkeepers tip message", false, false );
-
-			AddButton( 338, 437, 4014, 4016, 0, GumpButtonType.Page, 1 );
-			AddHtml( 290, 440, 35, 40, "Back", false, false );
-		}
-
-		public void RenderDismissConfirmation()
-		{
-			AddPage( 3 );
-
-			AddHtml( 170, 160, 380, 20, "Are you sure you want to dismiss your barkeeper?", false, false );
-
-			AddButton( 205, 280, 4005, 4007, GetButtonID( 0, 0 ), GumpButtonType.Reply, 0 );
-			AddHtml( 240, 280, 100, 20,@"Yes", false, false );
-
-			AddButton( 395, 280, 4005, 4007, 0, GumpButtonType.Reply, 0 );
-			AddHtml( 430, 280, 100, 20, "No", false, false );
-
-			AddButton( 338, 437, 4014, 4016, 0, GumpButtonType.Page, 1 );
-			AddHtml( 290, 440, 35, 40, "Back", false, false );
-		}
-
-		public void RenderMessageManagement_Message_AddOrChange()
-		{
-			AddPage( 4 );
-
-			AddHtml( 250, 60, 500, 25, "Add or change a message", false, false );
-
-			BarkeeperRumor[] rumors = m_Barkeeper.Rumors;
-
-			for ( int i = 0; i < rumors.Length; ++i )
-			{
-				BarkeeperRumor rumor = rumors[i];
-
-				AddHtml( 100,  70 + (i * 120),  50, 20, "Message", false, false );
-				AddHtml( 100,  90 + (i * 120), 450, 40, rumor == null ? "No current message" : rumor.Message, true, false );
-				AddHtml( 100, 130 + (i * 120),  50, 20, "Keyword", false, false );
-				AddHtml( 100, 150 + (i * 120), 450, 40, rumor == null ? "None" : rumor.Keyword, true, false );
-
-				AddButton( 60, 90 + (i * 120), 4005, 4007, GetButtonID( 1, i ), GumpButtonType.Reply, 0 );
-			}
-
-			AddButton( 338, 437, 4014, 4016, 0, GumpButtonType.Page, 2 );
-			AddHtml( 290, 440, 35, 40, "Back", false, false );
-		}
-
-		public void RenderMessageManagement_Message_Remove()
-		{
-			AddPage( 5 );
-
-			AddHtml( 190, 60, 500, 25, "Choose the message you would like to remove", false, false );
-
-			BarkeeperRumor[] rumors = m_Barkeeper.Rumors;
-
-			for ( int i = 0; i < rumors.Length; ++i )
-			{
-				BarkeeperRumor rumor = rumors[i];
-
-				AddHtml( 100,  70 + (i * 120),  50, 20, "Message", false, false );
-				AddHtml( 100,  90 + (i * 120), 450, 40, rumor == null ? "No current message" : rumor.Message, true, false );
-				AddHtml( 100, 130 + (i * 120),  50, 20, "Keyword", false, false );
-				AddHtml( 100, 150 + (i * 120), 450, 40, rumor == null ? "None" : rumor.Keyword, true, false );
-
-				AddButton( 60, 90 + (i * 120), 4005, 4007, GetButtonID( 2, i ), GumpButtonType.Reply, 0 );
-			}
-
-			AddButton( 338, 437, 4014, 4016, 0, GumpButtonType.Page, 2 );
-			AddHtml( 290, 440, 35, 40, "Back", false, false );
-		}
-
-		private int GetButtonID( int type, int index )
-		{
-			return 1 + (index * 6) + type;
-		}
-
-		private void RenderMessageManagement_Tip_AddOrChange()
-		{
-			AddPage( 6 );
-
-			AddHtml( 250, 95, 500, 20, "Change this tip message", false, false );
-			AddHtml( 100, 190, 50, 20, "Message", false, false );
-			AddHtml( 100, 210, 450, 40, m_Barkeeper.TipMessage == null ? "No current message" : m_Barkeeper.TipMessage, true, false );
-
-			AddButton( 60, 210, 4005, 4007, GetButtonID( 3, 0 ), GumpButtonType.Reply, 0 );
-
-			AddButton( 338, 437, 4014, 4016, 0, GumpButtonType.Page, 2 );
-			AddHtml( 290, 440, 35, 40, "Back", false, false );
-		}
-
-		private void RenderMessageManagement_Tip_Remove()
-		{
-			AddPage( 7 );
-
-			AddHtml( 250, 95, 500, 20, "Remove this tip message", false, false );
-			AddHtml( 100, 190, 50, 20, "Message", false, false );
-			AddHtml( 100, 210, 450, 40, m_Barkeeper.TipMessage == null ? "No current message" : m_Barkeeper.TipMessage, true, false );
-
-			AddButton( 60, 210, 4005, 4007, GetButtonID( 4, 0 ), GumpButtonType.Reply, 0 );
-
-			AddButton( 338, 437, 4014, 4016, 0, GumpButtonType.Page, 2 );
-			AddHtml( 290, 440, 35, 40, "Back", false, false );
-		}
-
-		private void RenderAppearanceCategories()
-		{
-			AddPage( 8 );
-
-			AddButton( 130, 120, 4005, 4007, GetButtonID( 5, 0 ), GumpButtonType.Reply, 0 );
-			AddHtml( 170, 120, 120, 20, "Title", false, false );
-
-			AddButton( 130, 200, 4005, 4007, GetButtonID( 5, 1 ), GumpButtonType.Reply, 0 );
-			AddHtml( 170, 200, 120, 20, "Appearance", false, false );
-
-			AddButton( 130, 280, 4005, 4007, GetButtonID( 5, 2 ), GumpButtonType.Reply, 0 );
-			AddHtml( 170, 280, 120, 20, "Male / Female", false, false );
-
-			AddButton( 338, 437, 4014, 4016, 0, GumpButtonType.Page, 1 );
-			AddHtml( 290, 440, 35, 40, "Back", false, false );
-		}
-
-		public BarkeeperGump( Mobile from, PlayerBarkeeper barkeeper ) : base( 0, 0 )
-		{
-			m_From = from;
-			m_Barkeeper = barkeeper;
-
-			from.CloseGump( typeof( BarkeeperGump ) );
-			from.CloseGump( typeof( BarkeeperTitleGump ) );
-
-			RenderBackground( from );
-			RenderCategories();
-			RenderMessageManagement();
-			RenderDismissConfirmation();
-			RenderMessageManagement_Message_AddOrChange();
-			RenderMessageManagement_Message_Remove();
-			RenderMessageManagement_Tip_AddOrChange();
-			RenderMessageManagement_Tip_Remove();
-			RenderAppearanceCategories();
-		}
-
-		public override void OnResponse( NetState state, RelayInfo info )
-		{
-			if ( !m_Barkeeper.IsOwner( m_From ) )
-				return;
-
-			int index = info.ButtonID - 1;
-
-			if ( index < 0 )
-				return;
-
-			int type = index % 6;
-			index /= 6;
-
-			switch ( type )
-			{
-				case 0: // Controls
-				{
-					switch ( index )
-					{
-						case 0: // Dismiss
-						{
-							m_Barkeeper.Dismiss();
-							break;
-						}
-					}
-
-					break;
-				}
-				case 1: // Change message
-				{
-					m_Barkeeper.BeginChangeRumor( m_From, index );
-					break;
-				}
-				case 2: // Remove message
-				{
-					m_Barkeeper.RemoveRumor( m_From, index );
-					break;
-				}
-				case 3: // Change tip
-				{
-					m_Barkeeper.BeginChangeTip( m_From );
-					break;
-				}
-				case 4: // Remove tip
-				{
-					m_Barkeeper.RemoveTip( m_From );
-					break;
-				}
-				case 5: // Appearance category selection
-				{
-					switch ( index )
-					{
-						case 0: m_Barkeeper.BeginChangeTitle( m_From ); break;
-						case 1: m_Barkeeper.BeginChangeAppearance( m_From ); break;
-						case 2: m_Barkeeper.ChangeGender( m_From ); break;
-					}
-
-					break;
-				}
-			}
 		}
 	}
 }
