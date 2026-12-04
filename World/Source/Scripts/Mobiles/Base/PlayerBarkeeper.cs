@@ -341,6 +341,36 @@ namespace Server.Mobiles
 			return ( m_Owner == from );
 		}
 
+		// A barkeep serves anyone who can reach the bar, so the civilian restrictions
+		// in BaseVendor.CheckVendorAccess are deliberately not applied: being a
+		// criminal or a murderer (Kills > 0), a fugitive, a death knight, a syth or an
+		// evil-blooded race is no reason to refuse food and drink. This is the single
+		// gate behind the Buy context entry, VendorBuy and OnBuyItems, so without this
+		// override a wanted guest was answered with "I have no business with you."
+		// while an admin (who bypasses the gate) could buy normally.
+		// The rest of the base rule is kept verbatim: the staff bypass, the buyer must
+		// be alive and unblessed, and the barkeep must be able to see the buyer with a
+		// clear line of sight. The guild-master membership rule is not repeated because
+		// a PlayerBarkeeper can never be a BaseGuildmaster.
+		public override bool CheckVendorAccess( Mobile from, bool skipGuildCheck = false )
+		{
+			PlayerMobile pm = ( from as PlayerMobile );
+
+			if ( pm == null || Deleted || from.Deleted )
+				return false;
+
+			if ( AccessLevel.Counselor <= pm.AccessLevel ) // Staff can always buy
+				return true;
+
+			if ( !from.Alive || from.Blessed )
+				return false;
+
+			if ( !( this.CanSee( from ) ) || !( this.InLOS( from ) ) )
+				return false;
+
+			return true;
+		}
+
 		public override void GetContextMenuEntries( Mobile from, List<ContextMenuEntry> list )
 		{
 			base.GetContextMenuEntries( from, list );
