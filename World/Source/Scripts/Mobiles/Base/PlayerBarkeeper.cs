@@ -429,9 +429,10 @@ namespace Server.Mobiles
 
 			MoveToWorld( from.Location, from.Map );
 
-			// DisallowAllMoves keeps the vendor AI in place, but its home point is
-			// moved too so any stray "return home" logic stays at the new spot.
-			Home = from.Location;
+			// Home is deliberately left alone. A barkeep never walks (DisallowAllMoves),
+			// and a real Home point makes the [buildworld clean-up treat it as a world
+			// spawn (Build.cs deletes BaseCreatures with Home.X > 0), which is exactly
+			// how relocated barkeeps used to vanish on [updateserver.
 
 			BaseHouse house = BaseHouse.FindHouseAt( this );
 
@@ -827,6 +828,12 @@ namespace Server.Mobiles
 			// is exactly what #311 made them do.
 			if ( version >= 2 )
 				m_Vending = reader.ReadBool();
+
+			// A barkeep is a fixture of its house, not a wandering spawn. Older saves
+			// can carry a Home point written by the old Relocate Barkeep code, and
+			// Build.cs deletes BaseCreatures with Home.X > 0 on every [buildworld (which
+			// [UpdateServer runs after restarting), so any stored Home is cleared here.
+			Home = Point3D.Zero;
 
 			if ( version < 1 )
 				Timer.DelayCall( TimeSpan.Zero, new TimerCallback( UpgradeFromVersion0 ) );

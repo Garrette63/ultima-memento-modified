@@ -16512,6 +16512,16 @@ namespace Server.Scripts.Commands
 			{
 				BaseCreature bc = (BaseCreature)being;
 
+				// Player-placed house barkeeps are BaseCreatures too, and a barkeep that
+				// has been moved with "Relocate Barkeep" carries a real Home point, so the
+				// Home.X test below treated it as a world spawn and deleted it on every
+				// [buildworld — and therefore on every [updateserver, which runs
+				// [buildworld after the restart. They are player property, never part of
+				// the world spawn set, so they are skipped here. (PlayerVendor, Mannequin
+				// etc. are plain Mobiles and were never affected.)
+				if ( bc is PlayerBarkeeper )
+					continue;
+
 				if ( bc.Home.X > 0 && !bc.IsStabled && !bc.Controlled && bc.ControlMaster == null )
 					beings.Add( being );
 
