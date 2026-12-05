@@ -925,12 +925,13 @@ namespace Server.Misc
 
 		// Tips only the wandering adventurers (AdventurerEast/West/South/North) trade as
 		// they pass: they point at the magic-forgetting crystals and at the gypsy's
-		// reshape service.
+		// reshape service. They also pass along the odd rumor, such as the one about
+		// the Umbra aristocracy being above the law.
 		public static void GetAdventurerTips( Mobile patron )
 		{
 			string sSpeech = "Keep an eye on cursed monsters. They swallow enchanted gems.";
 
-			switch( Utility.RandomMinMax( 1, 6 ) )
+			switch( Utility.RandomMinMax( 1, 7 ) )
 			{
 				case 1: sSpeech = "They say the crystals in the Sorcerer Cave will burn a spell right out of your head."; break;
 				case 2: sSpeech = "The crystals in the Conjurer's Cave can make you forget a whole school of magic."; break;
@@ -938,6 +939,7 @@ namespace Server.Misc
 				case 4: sSpeech = "That gypsy asks two thousand for an artifact's look, but only two hundred for plain iron."; break;
 				case 5: sSpeech = "Ask the gypsy about a parchment and she will tell you whether it lies."; break;
 				case 6: sSpeech = "Keep an eye on the cursed monsters. They swallow enchanted gems."; break;
+				case 7: sSpeech = "It's said that in Umbra the aristocracy is above the law."; break;
 			}
 
 			patron.Say( sSpeech );
@@ -1027,7 +1029,7 @@ namespace Server.Misc
 
 			int relic = Utility.RandomMinMax( 1, 59 );	
 
-			int CommonTalkingCount = 61;
+			int CommonTalkingCount = 60;
 			string sSpeech = "We are supposed to wait for " + sThey + ".";
 			switch( Utility.RandomMinMax( 1, CommonTalkingCount ) )
 			{
@@ -1702,7 +1704,6 @@ namespace Server.Misc
 				break;
 				case 59: sSpeech = "They say the crystals hidden deep in " + dungeon + " will make a mage forget everything he ever learned."; break;
 				case 60: sSpeech = "A gypsy will reshape your armor for coin. Plain iron is cheap, but an artifact's look costs dear."; break;
-				case 61: sSpeech = "It's said that in Umbra the aristocracy is above the law."; break;
 			}
 
 			string sGossip = sSpeech;	
