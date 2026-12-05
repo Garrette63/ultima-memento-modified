@@ -4,7 +4,7 @@ using Server.Mobiles;
 namespace Server.Mobiles
 {
 	// The rideable mount a human henchman brings along when its owner mounts or
-	// is otherwise fast. One class covers all six appearances so a henchman
+	// is otherwise fast. One class covers every appearance so a henchman
 	// mount is never a wild, tamable creature and never carries loot; the
 	// choice is stored on the summoning deed (HenchmanItem.HenchMount).
 	public enum HenchMountType
@@ -14,13 +14,19 @@ namespace Server.Mobiles
 		Kirin = 2,
 		Unicorn = 3,
 		Nightmare = 4,
-		HellSteed = 5
+		HellSteed = 5,
+		Warhorse = 6,
+		GrizzlyBear = 7,
+		Ostard = 8,
+		Griffon = 9,
+		DarkUnicorn = 10,
+		None = 11
 	}
 
 	[CorpseName( "a mount corpse" )]
 	public class HenchMount : BaseMount
 	{
-		public const int Count = 6;
+		public const int Count = 12;
 
 		public static int Clamp( int mount )
 		{
@@ -28,6 +34,29 @@ namespace Server.Mobiles
 				return (int) HenchMountType.Horse;
 
 			return mount;
+		}
+
+		// "None" is a real choice that rides nothing at all, so the mount
+		// factories have to skip creating a creature in that case instead of
+		// leaving a riderless HenchMount standing in the world.
+		public static bool IsNone( int mount )
+		{
+			return Clamp( mount ) == (int) HenchMountType.None;
+		}
+
+		// The single place a henchman mount is created. Every caller (the three
+		// henchman constructors plus MountHenchman/RemountHenchman) goes through
+		// here, so "None" can never leave an unwanted creature behind. Named
+		// CreateMount rather than Mount so it does not hide Mobile.Mount.
+		public static HenchMount CreateMount( Mobile henchman, int mount )
+		{
+			if ( henchman == null || henchman.Deleted || IsNone( mount ) )
+				return null;
+
+			HenchMount horsey = new HenchMount( mount );
+			horsey.Rider = henchman;
+
+			return horsey;
 		}
 
 		public static string GetName( int mount )
@@ -39,6 +68,12 @@ namespace Server.Mobiles
 				case (int) HenchMountType.Unicorn: return "Unicorn";
 				case (int) HenchMountType.Nightmare: return "Nightmare";
 				case (int) HenchMountType.HellSteed: return "Hellsteed";
+				case (int) HenchMountType.Warhorse: return "Warhorse";
+				case (int) HenchMountType.GrizzlyBear: return "Grizzly Bear";
+				case (int) HenchMountType.Ostard: return "Ostard";
+				case (int) HenchMountType.Griffon: return "Griffon";
+				case (int) HenchMountType.DarkUnicorn: return "Dark Unicorn";
+				case (int) HenchMountType.None: return "None";
 				default: return "Horse";
 			}
 		}
@@ -86,6 +121,69 @@ namespace Server.Mobiles
 					Name = "a hellsteed";
 					Body = 793;
 					ItemID = 0x3EBB;
+					BaseSoundID = 0xA8;
+					break;
+				}
+				case (int) HenchMountType.Warhorse:
+				{
+					// The Warhorse is an item-based EtherealMount (Items/Misc/Mounts/
+					// Warhorse.cs): its MountedID 594 is the art it draws while the
+					// rider wears it on Layer.Mount, so that is the MountItem a
+					// BaseMount needs. It is deliberately un-hued, exactly like the
+					// statuette, which keeps Hue 0 in both MountMe and UnmountMe.
+					Name = "a warhorse";
+					Body = 0xE2;
+					ItemID = 594;
+					Hue = 0;
+					BaseSoundID = 0xA8;
+					break;
+				}
+				case (int) HenchMountType.GrizzlyBear:
+				{
+					// GrizzlyBearRiding: a humanoid rider sits on the bear body.
+					Name = "a grizzly bear";
+					Body = 212;
+					ItemID = 212;
+					BaseSoundID = 0xA3;
+					break;
+				}
+				case (int) HenchMountType.Ostard:
+				{
+					// ForestOstard, including its fixed forest hue.
+					Name = "a forest ostard";
+					Body = 0xD2;
+					ItemID = 0x3EA3;
+					Hue = 0x89F;
+					BaseSoundID = 0x270;
+					break;
+				}
+				case (int) HenchMountType.Griffon:
+				{
+					// GriffonRiding.
+					Name = "a griffon";
+					Body = 0x31F;
+					ItemID = 0x3EBE;
+					BaseSoundID = 0x2EE;
+					break;
+				}
+				case (int) HenchMountType.DarkUnicorn:
+				{
+					// DarkUnicornRiding. The class also carries a LightSource, which
+					// is not copied here: the henchman mount is cosmetic only.
+					Name = "a dark unicorn";
+					Body = 27;
+					ItemID = 27;
+					BaseSoundID = 0xA8;
+					break;
+				}
+				case (int) HenchMountType.None:
+				{
+					// Only reachable if a None mount is constructed anyway; the
+					// factories check IsNone and never build one. Kept as a horse
+					// so this class has no invalid state.
+					Name = "a horse";
+					Body = 0xE2;
+					ItemID = 0x3EA0;
 					BaseSoundID = 0xA8;
 					break;
 				}

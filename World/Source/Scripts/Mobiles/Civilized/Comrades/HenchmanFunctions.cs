@@ -120,12 +120,27 @@ namespace Server.Misc
 						{
 							BaseCreature bc = (BaseCreature)m;
 							IMount mount = m.Mount;
-							if ( mount == null && ( m is HenchmanArcher || m is HenchmanFighter || m is HenchmanWizard ) )
+
+							// Creature henchmen (HenchmanMonster) and the fast-friend
+							// mobiles never ride anything, they only get the speed.
+							bool person = ( m is HenchmanArcher || m is HenchmanFighter || m is HenchmanWizard );
+
+							if ( mount == null && person )
 							{
-								new HenchMount( GetHenchMount( m ) ).Rider = m;
+								int nMounted = GetHenchMount( m );
+
+								if ( !HenchMount.IsNone( nMounted ) )
+									HenchMount.CreateMount( m, nMounted );
 							}
-							bc.ActiveSpeed = 0.1;
-							bc.PassiveSpeed = 0.2;
+
+							// Riding nothing (the "None" choice) must not slide the
+							// henchman along at mounted speed, so a human henchman
+							// only speeds up once it actually has a mount.
+							if ( !person || m.Mount != null )
+							{
+								bc.ActiveSpeed = 0.1;
+								bc.PassiveSpeed = 0.2;
+							}
 						}
 					}
 				}
@@ -146,7 +161,8 @@ namespace Server.Misc
 
 		// Swaps the mount of a henchman that is mounted right now. A henchman
 		// that is on foot keeps the deed value and picks it up the next time
-		// MountHenchman runs.
+		// MountHenchman runs. Choosing "None" dismounts and slows the henchman
+		// straight away instead of building a mount nobody rides.
 		public static void RemountHenchman( Mobile henchman, int mount )
 		{
 			if ( henchman == null || henchman.Deleted || !henchman.Alive || henchman.Mount == null )
@@ -164,9 +180,17 @@ namespace Server.Misc
 			if ( oldCreature != null && !oldCreature.Deleted )
 				oldCreature.Delete();
 
-			new HenchMount( mount ).Rider = henchman;
-
 			BaseCreature bc = (BaseCreature)henchman;
+
+			if ( HenchMount.IsNone( mount ) )
+			{
+				bc.ActiveSpeed = 0.2;
+				bc.PassiveSpeed = 0.4;
+				return;
+			}
+
+			HenchMount.CreateMount( henchman, mount );
+
 			bc.ActiveSpeed = 0.1;
 			bc.PassiveSpeed = 0.2;
 		}

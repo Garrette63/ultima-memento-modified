@@ -64,9 +64,9 @@ namespace Server.Mobiles
 			// returned by GetMinResistance instead, so worn gear is only used
 			// when it is higher than them (and the total stays capped at 70).
 
-			if ( nMounted > 0 )
+			if ( nMounted > 0 && !HenchMount.IsNone( nMount ) )
 			{
-				new HenchMount( nMount ).Rider = this;
+				HenchMount.CreateMount( this, nMount );
 				ActiveSpeed = 0.1;
 				PassiveSpeed = 0.2;
 			}

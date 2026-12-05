@@ -877,22 +877,29 @@ namespace Server.Gumps
 
 			from.SendSound( 0x4A );
 
-			RenderPanel( 420, 360, "MOUNT" );
+			// Two columns of six: the first six slots are the original steed
+			// list, the second column the additions plus "None". The panel is
+			// widened from 420 to 640 so both columns sit inside the inner
+			// tiled region (width - 20).
+			RenderPanel( 640, 360, "MOUNT" );
 
 			int current = GetMount();
 
-			AddHtml( 20, 55, 380, 18, "<CENTER><BASEFONT COLOR=#E4E377>Currently Selected: " + HenchMount.GetName( current ) + "</BASEFONT></CENTER>", false, false );
+			AddHtml( 20, 55, 600, 18, "<CENTER><BASEFONT COLOR=#E4E377>Currently Selected: " + HenchMount.GetName( current ) + "</BASEFONT></CENTER>", false, false );
 
 			for ( int i = 0; i < HenchMount.Count; ++i )
 			{
-				int y = 90 + ( i * 30 );
+				int column = i / 6;
+				int row = i % 6;
+				int x = 20 + ( column * 300 );
+				int y = 90 + ( row * 30 );
 				string color = ( i == current ? "#FFD700" : "#FFFFFF" );
 
-				AddButton( 20, y, 0xFA5, 0xFA7, 100 + i, GumpButtonType.Reply, 0 );
-				AddHtml( 55, y + 2, 320, 18, "<BASEFONT COLOR=" + color + ">" + HenchMount.GetName( i ) + "</BASEFONT>", false, false );
+				AddButton( x, y, 0xFA5, 0xFA7, 100 + i, GumpButtonType.Reply, 0 );
+				AddHtml( x + 35, y + 2, 240, 18, "<BASEFONT COLOR=" + color + ">" + HenchMount.GetName( i ) + "</BASEFONT>", false, false );
 			}
 
-			AddBackButton( 20, 300 );
+			AddBackButton( 20, 290 );
 		}
 
 		public override void OnResponse( NetState sender, RelayInfo info )

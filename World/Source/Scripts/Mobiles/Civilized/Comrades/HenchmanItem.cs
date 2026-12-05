@@ -197,8 +197,10 @@ namespace Server.Items
 			}
 
 			// A newly created henchman rides a horse until its owner picks a
-			// different mount in the customization menu.
-			if ( HenchMount > 0 ){} else { HenchMount = (int)HenchMountType.Horse; }
+			// different mount in the customization menu. The guard is on the
+			// enum range rather than "> 0" so a future slot 0 (or the existing
+			// None value) can never be silently rewritten to a horse.
+			if ( HenchMount >= 0 && HenchMount < Server.Mobiles.HenchMount.Count ){} else { HenchMount = (int)HenchMountType.Horse; }
 
 
 			// The deed is the only way to get the henchman back, so it is
