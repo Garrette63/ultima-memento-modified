@@ -878,25 +878,26 @@ namespace Server.Gumps
 			from.SendSound( 0x4A );
 
 			// Two columns of six: the first six slots are the original steed
-			// list, the second column the additions plus "None". The panel is
-			// widened from 420 to 640 so both columns sit inside the inner
-			// tiled region (width - 20).
-			RenderPanel( 640, 360, "MOUNT" );
+			// list, the second column the additions plus "None". At 430 wide
+			// the inner tiled region runs to x=410, so column A sits at x=20
+			// (labels 55..205) and column B at x=220 (labels 255..405) with a
+			// 15 px gutter and the longest label ("Dark Unicorn") well inside.
+			RenderPanel( 430, 360, "MOUNT" );
 
 			int current = GetMount();
 
-			AddHtml( 20, 55, 600, 18, "<CENTER><BASEFONT COLOR=#E4E377>Currently Selected: " + HenchMount.GetName( current ) + "</BASEFONT></CENTER>", false, false );
+			AddHtml( 20, 55, 390, 18, "<CENTER><BASEFONT COLOR=#E4E377>Currently Selected: " + HenchMount.GetName( current ) + "</BASEFONT></CENTER>", false, false );
 
 			for ( int i = 0; i < HenchMount.Count; ++i )
 			{
 				int column = i / 6;
 				int row = i % 6;
-				int x = 20 + ( column * 300 );
+				int x = 20 + ( column * 200 );
 				int y = 90 + ( row * 30 );
 				string color = ( i == current ? "#FFD700" : "#FFFFFF" );
 
 				AddButton( x, y, 0xFA5, 0xFA7, 100 + i, GumpButtonType.Reply, 0 );
-				AddHtml( x + 35, y + 2, 240, 18, "<BASEFONT COLOR=" + color + ">" + HenchMount.GetName( i ) + "</BASEFONT>", false, false );
+				AddHtml( x + 35, y + 2, 150, 18, "<BASEFONT COLOR=" + color + ">" + HenchMount.GetName( i ) + "</BASEFONT>", false, false );
 			}
 
 			AddBackButton( 20, 290 );
