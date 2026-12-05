@@ -337,7 +337,7 @@ namespace Server.Mobiles
 
 			AddOption( 20, 85, 1, "Message Control" );
 			AddOption( 20, 115, 2, "Customize Your Barkeep" );
-			AddOption( 20, 145, 3, "Dismiss your Barkeep" );
+			AddOption( 20, 145, 3, "Dismiss Your Barkeep" );
 			AddOption( 20, 175, 4, "Relocate Barkeep" );
 			AddOption( 20, 205, 5, "Vending " + ( m_Barkeeper.Vending ? "Enabled" : "Disabled" ) );
 		}
