@@ -336,10 +336,10 @@ namespace Server.Mobiles
 			AddInfoLine( 20, 42, 330, DisplayName( m_Barkeeper ) );
 
 			AddOption( 20, 85, 1, "Message Control" );
-			AddOption( 20, 115, 2, "Customize your barkeep" );
-			AddOption( 20, 145, 3, "Dismiss your barkeep" );
+			AddOption( 20, 115, 2, "Customize Your Barkeep" );
+			AddOption( 20, 145, 3, "Dismiss your Barkeep" );
 			AddOption( 20, 175, 4, "Relocate Barkeep" );
-			AddOption( 20, 205, 5, "Vending: " + ( m_Barkeeper.Vending ? "Enabled" : "Disabled" ) );
+			AddOption( 20, 205, 5, "Vending " + ( m_Barkeeper.Vending ? "Enabled" : "Disabled" ) );
 		}
 
 		public override void OnResponse( NetState sender, RelayInfo info )
@@ -410,7 +410,7 @@ namespace Server.Mobiles
 			AddOption( 20, 115, 2, "Remove a message and keyword" );
 			AddOption( 20, 145, 3, "Add or change the tip message" );
 			AddOption( 20, 175, 4, "Delete the tip message" );
-			AddOption( 20, 205, 5, "Chat Hue" );
+			AddOption( 20, 205, 5, "Chat hue" );
 
 			AddBackButton( 20, 272 );
 		}
