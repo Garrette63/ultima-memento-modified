@@ -337,9 +337,11 @@ namespace Server.Mobiles
 
 			AddOption( 20, 85, 1, "Message Control" );
 			AddOption( 20, 115, 2, "Customize Your Barkeep" );
-			AddOption( 20, 145, 3, "Dismiss Your Barkeep" );
-			AddOption( 20, 175, 4, "Relocate Barkeep" );
-			AddOption( 20, 205, 5, "Vending " + ( m_Barkeeper.Vending ? "Enabled" : "Disabled" ) );
+			AddOption( 20, 145, 4, "Relocate Barkeep" );
+			AddOption( 20, 175, 5, "Vending " + ( m_Barkeeper.Vending ? "Enabled" : "Disabled" ) );
+			// Dismiss sits last on purpose: it is the destructive option, so it is
+			// kept at the bottom of the list, away from the everyday choices.
+			AddOption( 20, 205, 3, "Dismiss Your Barkeep" );
 		}
 
 		public override void OnResponse( NetState sender, RelayInfo info )
