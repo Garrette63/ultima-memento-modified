@@ -48,8 +48,8 @@ namespace Server.Mobiles
 			SetResistance( ResistanceType.Poison, 100 );
 			SetResistance( ResistanceType.Energy, 5, 10 );
 
-			SetSkill( SkillName.Tactics, 80.1, 80.0 );
-			SetSkill( SkillName.FistFighting, 80.1, 60.0 );
+			SetSkill( SkillName.Tactics, 80.1, 100.0 );
+			SetSkill( SkillName.FistFighting, 60.1, 80.0 );
 
 			Fame = 3000;
 			Karma = -3000;

@@ -66,7 +66,7 @@ namespace Server.Mobiles
 				Karma = -400;
 				VirtualArmor = 20;
 				SetStr( 42, 54 );
-				SetDex( 36, 35 );
+				SetDex( 36, 45 );
 				SetHits( 35, 39 );
 				SetDamage( 5, 9 );
 			}

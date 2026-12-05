@@ -363,7 +363,7 @@ namespace Server.Misc
 					else if ( m is HenchmanWizard ){ ((HenchmanWizard)m).Healing = healing; }
 				}
 				if ( m.Stam < m.StamMax ){ m.Stam = m.Stam + (int)(m.StamMax / 40); }
-				if ( m.Mana < m.ManaMax ){ m.Mana = m.Mana + (int)(m.StamMax / 20); }
+				if ( m.Mana < m.ManaMax ){ m.Mana = m.Mana + (int)(m.ManaMax / 20); }
 			}
 		}
 
