@@ -23,6 +23,12 @@ namespace Server.Items
 
 		public override void OnDoubleClick( Mobile from )
 		{
+			if ( from.Thirst >= 20 )
+			{
+				from.SendMessage( "You aren't thirsty." );
+				return;
+			}
+
 			from.Thirst = 20;
 			from.SendMessage( "You take a healthy drink from the bottle...and it magically refills." );
 			from.PlaySound( Utility.RandomList( 0x30, 0x2D6 ) );
