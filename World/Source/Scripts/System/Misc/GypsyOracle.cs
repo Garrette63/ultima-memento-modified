@@ -7,6 +7,7 @@ using System.Text;
 using System.Threading;
 using Server;
 using Server.Gumps;
+using Server.Items;
 using Server.Mobiles;
 
 namespace Server.Misc
@@ -45,6 +46,7 @@ namespace Server.Misc
 		private static int m_CooldownSeconds = 8;
 		private static int m_HistoryTurns = 4;
 		private static double m_Temperature = 0.8;
+		private static int m_QuestionCost = 2000;
 
 		private static bool m_LoreEnabled = true;
 		private static string m_LoreFile = "Data/System/CFG/GypsyLore.txt";
@@ -88,6 +90,7 @@ namespace Server.Misc
 			public string Question;
 			public string Answer;
 			public string Error;
+			public int Cost;
 		}
 
 		private class Request
@@ -96,6 +99,7 @@ namespace Server.Misc
 			public GypsyLady Gypsy;
 			public string Question;
 			public string Body;
+			public int Cost;
 		}
 
 		/// <summary>True when the feature is switched on in the config file.</summary>
@@ -122,6 +126,12 @@ namespace Server.Misc
 			get { EnsureLoaded(); return m_MaxQuestionLength; }
 		}
 
+		/// <summary>The gold the gypsy asks before she will read the cards.</summary>
+		public static int QuestionCost
+		{
+			get { EnsureLoaded(); return m_QuestionCost; }
+		}
+
 		public static void Initialize()
 		{
 			EnsureLoaded();
@@ -140,6 +150,26 @@ namespace Server.Misc
 
 			if ( m_Heartbeat == null )
 				m_Heartbeat = Timer.DelayCall( TimeSpan.FromSeconds( 0.5 ), TimeSpan.FromSeconds( 0.5 ), new TimerCallback( DrainResults ) );
+		}
+
+		/// <summary>
+		/// The gold the gypsy asks of this player: her price, cut by the same
+		/// 0.5 %-per-point Begging discount her other services give while the
+		/// player is actually begging.
+		/// </summary>
+		public static int FeeFor( Mobile from )
+		{
+			EnsureLoaded();
+
+			int cost = m_QuestionCost;
+
+			if ( from != null && cost > 0 && BaseVendor.BeggingPose( from ) > 0 )
+				cost -= (int)( ( from.Skills[SkillName.Begging].Value * 0.005 ) * cost );
+
+			if ( cost < 0 )
+				cost = 0;
+
+			return cost;
 		}
 
 		/// <summary>
@@ -184,6 +214,24 @@ namespace Server.Misc
 				return String.Format( "The spirits need a moment to gather. Ask again in {0} second{1}.", seconds, seconds == 1 ? "" : "s" );
 			}
 
+			// She reads the cards for gold. The price is checked only once every
+			// other refusal has passed, so a question that is never sent is free,
+			// and it is handed back by Apply if the shard cannot reach the spirits.
+			int cost = FeeFor( from );
+			Container pack = from.Backpack;
+
+			if ( cost > 0 && ( pack == null || pack.GetAmount( typeof( Gold ) ) < cost ) )
+			{
+				gypsy.SayTo( from, "I require {0} gold for my visions.", cost );
+				return String.Format( "I require {0} gold for my visions.", cost );
+			}
+
+			if ( cost > 0 && !pack.ConsumeTotal( typeof( Gold ), cost ) )
+			{
+				gypsy.SayTo( from, "I require {0} gold for my visions.", cost );
+				return String.Format( "I require {0} gold for my visions.", cost );
+			}
+
 			m_Pending[from] = true;
 			m_Cooldown[from] = DateTime.Now + TimeSpan.FromSeconds( m_CooldownSeconds );
 
@@ -191,6 +239,7 @@ namespace Server.Misc
 			request.From = from;
 			request.Gypsy = gypsy;
 			request.Question = question;
+			request.Cost = cost;
 			request.Body = BuildRequestJson( question, SnapshotHistory( from ) );
 
 			try
@@ -201,6 +250,7 @@ namespace Server.Misc
 			{
 				m_Pending.Remove( from );
 				m_Cooldown.Remove( from );
+				GiveBack( from, cost );
 				Console.WriteLine( "[GypsyOracle] Could not start a request: {0}", e.Message );
 				return "The spirits are silent. Try again later.";
 			}
@@ -208,10 +258,29 @@ namespace Server.Misc
 			return null;
 		}
 
+		/// <summary>
+		/// Hands the price back when the question never reached the spirits, so a
+		/// failed request never costs the player a coin.
+		/// </summary>
+		private static void GiveBack( Mobile from, int cost )
+		{
+			if ( from == null || from.Deleted || cost <= 0 )
+				return;
+
+			if ( from.Backpack != null )
+				from.Backpack.AddItem( new Gold( cost ) );
+			else
+				from.AddToBackpack( new Gold( cost ) );
+		}
+
 		private static string CleanQuestion( string text )
 		{
 			if ( text == null )
 				return String.Empty;
+
+			// Keep the question plain prose as well, so entities a player or a
+			// client pastes in never reach the model as "&quot;" or "&amp;".
+			text = UnescapeEntities( text );
 
 			StringBuilder sb = new StringBuilder( text.Length );
 			bool lastSpace = false;
@@ -281,6 +350,7 @@ namespace Server.Misc
 			result.From = request.From;
 			result.Gypsy = request.Gypsy;
 			result.Question = request.Question;
+			result.Cost = request.Cost;
 
 			try
 			{
@@ -384,6 +454,11 @@ namespace Server.Misc
 			if ( String.IsNullOrEmpty( text ) )
 				return null;
 
+			// A model often writes &quot; or &amp;; the shard's clients do not
+			// decode entities, so turn them into the characters themselves
+			// before the text reaches the board, the chat or the history.
+			text = UnescapeEntities( text );
+
 			StringBuilder sb = new StringBuilder( text.Length );
 			bool lastSpace = false;
 
@@ -447,11 +522,116 @@ namespace Server.Misc
 			return s;
 		}
 
-		/// <summary>Escapes an answer for safe display inside a gump's HTML pane.</summary>
+		/// <summary>
+		/// Removes the markup a model sometimes adds — HTML tags such as
+		/// &lt;B&gt;, markdown emphasis (asterisks, backticks, double
+		/// underscores) and line-leading hash marks — so the pane shows the
+		/// prose and not the scaffolding around it. Brackets that are not part
+		/// of a tag are simply dropped, and quotes and apostrophes are kept.
+		/// </summary>
+		private static string StripMarkup( string text )
+		{
+			if ( String.IsNullOrEmpty( text ) )
+				return text;
+
+			StringBuilder sb = new StringBuilder( text.Length );
+			bool lastSpace = false;
+			int i = 0;
+
+			while ( i < text.Length )
+			{
+				char c = text[i];
+
+				if ( c == '<' )
+				{
+					int close = text.IndexOf( '>', i + 1 );
+
+					// A complete tag goes; a lone bracket goes but its prose stays.
+					if ( close > i && close - i <= 40 )
+						i = close + 1;
+					else
+						++i;
+
+					continue;
+				}
+
+				if ( c == '>' || c == '*' || c == '`' )
+				{
+					++i;
+					continue;
+				}
+
+				// Double underscores are markdown emphasis; a single underscore
+				// between two word characters is part of a name and stays.
+				if ( c == '_' )
+				{
+					if ( i + 1 < text.Length && text[i + 1] == '_' )
+					{
+						while ( i < text.Length && text[i] == '_' )
+							++i;
+
+						continue;
+					}
+
+					char before = i > 0 ? text[i - 1] : ' ';
+					char after = i + 1 < text.Length ? text[i + 1] : ' ';
+
+					if ( !( Char.IsLetterOrDigit( before ) && Char.IsLetterOrDigit( after ) ) )
+					{
+						++i;
+						continue;
+					}
+				}
+
+				// A run of hashes only reads as markup at the start of a line.
+				if ( c == '#' && ( i == 0 || text[i - 1] == '\n' ) )
+				{
+					while ( i < text.Length && text[i] == '#' )
+						++i;
+
+					while ( i < text.Length && text[i] == ' ' )
+						++i;
+
+					continue;
+				}
+
+				if ( c == ' ' )
+				{
+					if ( lastSpace )
+					{
+						++i;
+						continue;
+					}
+
+					lastSpace = true;
+				}
+				else
+				{
+					lastSpace = false;
+				}
+
+				sb.Append( c );
+				++i;
+			}
+
+			return sb.ToString().Trim();
+		}
+
+		/// <summary>
+		/// Prepares a question or an answer for a gump's HTML pane.
+		///
+		/// This shard's clients do not decode HTML entities, so escaping a quote
+		/// or an ampersand would show up on screen as the literal "&quot;" or
+		/// "&amp;". Instead the entities a model tends to emit are decoded to
+		/// the real characters, the markup that would show as odd strings is
+		/// stripped, and the text is left as plain prose.
+		/// </summary>
 		public static string ToGumpHtml( string text )
 		{
 			if ( String.IsNullOrEmpty( text ) )
 				return String.Empty;
+
+			text = StripMarkup( UnescapeEntities( text ) );
 
 			StringBuilder sb = new StringBuilder( text.Length );
 
@@ -459,20 +639,130 @@ namespace Server.Misc
 			{
 				switch ( c )
 				{
-					case '&': sb.Append( "&amp;" ); break;
-					case '<': sb.Append( "&lt;" ); break;
-					case '>': sb.Append( "&gt;" ); break;
-					case '"': sb.Append( "&quot;" ); break;
 					case '\r': break;
 					case '\n': sb.Append( "<BR>" ); break;
-					default: sb.Append( c ); break;
+					default:
+						if ( Char.IsControl( c ) )
+							break;
+
+						sb.Append( c );
+						break;
 				}
 			}
 
 			return sb.ToString();
 		}
 
-		private static string ToChatText( string text, int maxLength )
+		/// <summary>
+		/// Turns the HTML/XML entities a model writes into the characters they
+		/// stand for (&quot; to a quote, &amp; to an ampersand, &#39; and
+		/// &#x27; to an apostrophe, and so on), so they never reach the screen
+		/// as "&quot;" or "&amp;". A bare ampersand or quote is left alone.
+		/// </summary>
+		public static string UnescapeEntities( string text )
+		{
+			if ( String.IsNullOrEmpty( text ) || text.IndexOf( '&' ) < 0 )
+				return text;
+
+			StringBuilder sb = new StringBuilder( text.Length );
+			int i = 0;
+
+			while ( i < text.Length )
+			{
+				char c = text[i];
+
+				if ( c != '&' )
+				{
+					sb.Append( c );
+					++i;
+					continue;
+				}
+
+				int consumed;
+				string decoded = ReadEntity( text, i, out consumed );
+
+				if ( decoded == null )
+				{
+					// A lone ampersand is just an ampersand.
+					sb.Append( c );
+					++i;
+				}
+				else
+				{
+					sb.Append( decoded );
+					i += consumed;
+				}
+			}
+
+			return sb.ToString();
+		}
+
+		/// <summary>
+		/// Reads one entity starting at the ampersand at <paramref name="start"/>.
+		/// Returns the decoded text and how many characters were consumed, or
+		/// null when this ampersand does not begin a known entity.
+		/// </summary>
+		private static string ReadEntity( string text, int start, out int consumed )
+		{
+			consumed = 0;
+
+			int end = text.IndexOf( ';', start + 1 );
+
+			// The longest entity we accept is "&thetasym;"-sized; anything
+			// longer is prose that happens to contain a semicolon.
+			if ( end < 0 || end - start > 10 )
+				return null;
+
+			string body = text.Substring( start + 1, end - start - 1 );
+
+			if ( body.Length == 0 )
+				return null;
+
+			if ( body[0] == '#' )
+			{
+				int code;
+				bool parsed;
+
+				if ( body.Length > 1 && ( body[1] == 'x' || body[1] == 'X' ) )
+					parsed = Int32.TryParse( body.Substring( 2 ), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out code );
+				else
+					parsed = Int32.TryParse( body.Substring( 1 ), NumberStyles.Integer, CultureInfo.InvariantCulture, out code );
+
+				if ( !parsed || code < 0 || code > 0xFFFF )
+					return null;
+
+				// A surrogate on its own is not a character.
+				if ( code >= 0xD800 && code <= 0xDFFF )
+					return null;
+
+				consumed = end - start + 1;
+				return ( (char)code ).ToString();
+			}
+
+			string name = body.ToLowerInvariant();
+			char value;
+
+			switch ( name )
+			{
+				case "amp": value = '&'; break;
+				case "quot": value = '"'; break;
+				case "apos": value = '\''; break;
+				case "lt": value = '<'; break;
+				case "gt": value = '>'; break;
+				case "nbsp": value = ' '; break;
+				default: return null;
+			}
+
+			consumed = end - start + 1;
+			return value.ToString();
+		}
+
+		/// <summary>
+		/// Flattens text for chat: newlines and runs of spaces become one space,
+		/// control characters go, and the result is capped at
+		/// <paramref name="maxLength"/> characters.
+		/// </summary>
+		public static string ToChatText( string text, int maxLength )
 		{
 			if ( String.IsNullOrEmpty( text ) )
 				return String.Empty;
@@ -562,8 +852,11 @@ namespace Server.Misc
 
 				Console.WriteLine( "[GypsyOracle] Request failed: {0}", result.Error );
 
+				// She could not read the cards, so the price goes back.
+				GiveBack( from, result.Cost );
+
 				if ( gypsy != null && !gypsy.Deleted )
-					gypsy.SayTo( from, "The spirits are restless... ask me again in a moment." );
+					gypsy.SayTo( from, "The spirits are restless... ask me again in a moment. Your gold is returned." );
 
 				if ( gypsy != null && !gypsy.Deleted && from.InRange( gypsy, 12 ) )
 				{
@@ -582,8 +875,11 @@ namespace Server.Misc
 
 			if ( String.IsNullOrEmpty( answer ) )
 			{
+				// No answer was read, so the price goes back like any other failure.
+				GiveBack( from, result.Cost );
+
 				if ( gypsy != null && !gypsy.Deleted )
-					gypsy.SayTo( from, "The spirits showed me nothing but mist. Ask me again later." );
+					gypsy.SayTo( from, "The spirits showed me nothing but mist. Ask me again later. Your gold is returned." );
 
 				return;
 			}
@@ -1334,6 +1630,9 @@ namespace Server.Misc
 					break;
 				case "cooldownseconds":
 					m_CooldownSeconds = ParseInt( value, m_CooldownSeconds, 0, 600 );
+					break;
+				case "questioncost":
+					m_QuestionCost = ParseInt( value, m_QuestionCost, 0, 100000 );
 					break;
 				case "historyturns":
 					m_HistoryTurns = ParseInt( value, m_HistoryTurns, 0, 12 );

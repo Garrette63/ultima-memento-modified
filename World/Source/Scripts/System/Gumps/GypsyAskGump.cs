@@ -39,6 +39,8 @@ namespace Server.Gumps
 
 			string body;
 
+			int cost = GypsyOracle.FeeFor( from );
+
 			if ( pending )
 			{
 				body = "<I>The spirits are listening... watch, and they will speak.</I>";
@@ -51,6 +53,9 @@ namespace Server.Gumps
 			else
 			{
 				body = "Ask what you will of the past, the present or the days to come, and I shall read the cards for you.";
+
+				if ( cost > 0 )
+					body += "<BR><BR>The cards ask " + cost + " gold.";
 			}
 
 			AddHtml( 278, 73, 604, 250, "<BODY><BASEFONT Color=#DEC6DE>" + body + "</BASEFONT></BODY>", false, true );
@@ -67,7 +72,11 @@ namespace Server.Gumps
 			// The circular spread of tarot cards (0x12A5), clear of the Ask button.
 			AddItem( 760, 345, 4773 );
 			AddButton( 800, 350, 4005, 4006, 1, GumpButtonType.Reply, 0 );
-			AddHtml( 828, 352, 44, 20, "<BODY><BASEFONT Color=#DEC6DE><B>Ask</B></BASEFONT></BODY>", false, false );
+
+			if ( cost > 0 )
+				AddHtml( 828, 352, 60, 20, "<BODY><BASEFONT Color=#DEC6DE><B>Ask (" + cost + " gp)</B></BASEFONT></BODY>", false, false );
+			else
+				AddHtml( 828, 352, 44, 20, "<BODY><BASEFONT Color=#DEC6DE><B>Ask</B></BASEFONT></BODY>", false, false );
 		}
 
 		public override void OnResponse( NetState sender, RelayInfo info )
@@ -93,6 +102,12 @@ namespace Server.Gumps
 				from.SendGump( new GypsyAskGump( from, m_Gypsy, question, error, false ) );
 				return;
 			}
+
+			// She repeats the question back in plain chat text, so the card
+			// reading can be followed even if the board is closed. The bool
+			// overload is used so the text is never treated as a format string.
+			if ( question.Length > 0 )
+				m_Gypsy.SayTo( from, false, GypsyOracle.ToChatText( question, 220 ) );
 
 			from.SendGump( new GypsyAskGump( from, m_Gypsy, question, null, true ) );
 		}
