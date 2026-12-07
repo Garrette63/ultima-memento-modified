@@ -16,9 +16,6 @@ namespace Server.Mobiles
 	public class EpicCharacter : BasePerson
 	{
 		public override bool InitialInnocent{ get{ return true; } }
-		public static Mobile m_Mobile;
-		public static Mobile m_Giver;
-		public static bool m_Pay;
 
 		public string MyAlignment;
 		public string MyItemText;
@@ -210,6 +207,9 @@ namespace Server.Mobiles
 
 		public class SpeechGumpEntry : ContextMenuEntry
 		{
+			private Mobile m_Mobile;
+			private Mobile m_Giver;
+
 			public SpeechGumpEntry( Mobile from, Mobile giver ) : base( 6146, 3 )
 			{
 				m_Mobile = from;
@@ -218,28 +218,37 @@ namespace Server.Mobiles
 
 			public override void OnClick()
 			{
-			    if( !( m_Mobile is PlayerMobile ) )
-				return;
-				
+				if ( !( m_Mobile is PlayerMobile ) )
+					return;
+
+				EpicCharacter giver = m_Giver as EpicCharacter;
+
+				if ( giver == null || giver.Deleted )
+					return;
+
 				bool PassTest = false;
 
 				SetSpecialItemRequirement( m_Mobile );
 
-				if ( ((EpicCharacter)m_Giver).MyAlignment == "good" ){ if ( m_Mobile.Fame >= 4000 && m_Mobile.Karma >= 4000 ){ PassTest = true; } }
-				else if ( ((EpicCharacter)m_Giver).MyAlignment == "evil" ){ if ( m_Mobile.Fame >= 4000 && m_Mobile.Karma <= -4000 ){ PassTest = true; } }
-				else if ( ((EpicCharacter)m_Giver).MyAlignment == "neutral" ){ if ( m_Mobile.Fame >= 7000 ){ PassTest = true; } }
+				if ( giver.MyAlignment == "good" ){ if ( m_Mobile.Fame >= 4000 && m_Mobile.Karma >= 4000 ){ PassTest = true; } }
+				else if ( giver.MyAlignment == "evil" ){ if ( m_Mobile.Fame >= 4000 && m_Mobile.Karma <= -4000 ){ PassTest = true; } }
+				else if ( giver.MyAlignment == "neutral" ){ if ( m_Mobile.Fame >= 7000 ){ PassTest = true; } }
 
 				PlayerMobile mobile = (PlayerMobile) m_Mobile;
 
 				if ( ! mobile.HasGump( typeof( EpicGump ) ) )
 				{
-					mobile.SendGump( new EpicGump( m_Giver, m_Mobile, PassTest, ((EpicCharacter)m_Giver).MyAlignment ) );
+					mobile.SendGump( new EpicGump( m_Giver, m_Mobile, PassTest, giver.MyAlignment ) );
 				}
-            }
-        }
+			}
+		}
 
 		public class GiftGumpEntry : ContextMenuEntry
 		{
+			private Mobile m_Mobile;
+			private Mobile m_Giver;
+			private bool m_Pay;
+
 			public GiftGumpEntry( Mobile from, Mobile giver, bool pay ) : base( 6163, 3 )
 			{
 				m_Mobile = from;
@@ -249,8 +258,13 @@ namespace Server.Mobiles
 
 			public override void OnClick()
 			{
-			    if( !( m_Mobile is PlayerMobile ) )
-				return;
+				if ( !( m_Mobile is PlayerMobile ) )
+					return;
+
+				EpicCharacter giver = m_Giver as EpicCharacter;
+
+				if ( giver == null || giver.Deleted )
+					return;
 
 				bool PassTest = false;
 
@@ -258,9 +272,9 @@ namespace Server.Mobiles
 
 				string merit = "bravery";
 
-				if ( ((EpicCharacter)m_Giver).MyAlignment == "good" && m_Pay ){ if ( m_Mobile.Fame >= 4000 && m_Mobile.Karma >= 4000 ){ PassTest = true; } merit = "valor"; }
-				else if ( ((EpicCharacter)m_Giver).MyAlignment == "evil" && m_Pay ){ if ( m_Mobile.Fame >= 4000 && m_Mobile.Karma <= -4000 ){ PassTest = true; } merit = "tenacity"; }
-				else if ( ((EpicCharacter)m_Giver).MyAlignment == "neutral" && m_Pay ){ if ( m_Mobile.Fame >= 7000 ){ PassTest = true; } }
+				if ( giver.MyAlignment == "good" && m_Pay ){ if ( m_Mobile.Fame >= 4000 && m_Mobile.Karma >= 4000 ){ PassTest = true; } merit = "valor"; }
+				else if ( giver.MyAlignment == "evil" && m_Pay ){ if ( m_Mobile.Fame >= 4000 && m_Mobile.Karma <= -4000 ){ PassTest = true; } merit = "tenacity"; }
+				else if ( giver.MyAlignment == "neutral" && m_Pay ){ if ( m_Mobile.Fame >= 7000 ){ PassTest = true; } }
 
 				if ( m_Mobile.TotalGold < 5000 && m_Pay )
 				{
@@ -268,7 +282,7 @@ namespace Server.Mobiles
 				}
 				else if ( !(HaveSpecialItemRequirement( m_Mobile )) && m_Pay )
 				{
-					m_Mobile.SendMessage( m_Giver.Name + " will need the a symbol of your " + merit + " (" + GetSpecialItemRequirement( m_Mobile ) + ").");
+					m_Mobile.SendMessage( m_Giver.Name + " will need a symbol of your " + merit + " (" + GetSpecialItemRequirement( m_Mobile ) + ").");
 				}
 				else if ( PassTest == true || !m_Pay )
 				{
@@ -284,8 +298,8 @@ namespace Server.Mobiles
 				{
 					m_Mobile.SendMessage( "Your deeds do not grant you a gift of tribute.");
 				}
-            }
-        }
+			}
+		}
 
 		public override void OnAfterSpawn()
 		{
@@ -1004,6 +1018,10 @@ namespace Server.Mobiles
 
 		public class EpicBookGump : Gump
 		{
+			private readonly Mobile m_Mobile;
+			private readonly Mobile m_Giver;
+			private readonly bool m_Pay;
+
 			public EpicBookGump( Mobile from, Mobile giver, int page, bool pay ): base( 100, 100 )
 			{
 				string color = "#cfc990";
@@ -1108,59 +1126,127 @@ namespace Server.Mobiles
 
 			public override void OnResponse( NetState state, RelayInfo info )
 			{
-				EpicCharacter tribute = (EpicCharacter)m_Giver;
+				EpicCharacter tribute = m_Giver as EpicCharacter;
 				Mobile from = state.Mobile; 
 
+				if ( from == null )
+					return;
+
+				from.SendSound( 0x55 );
+
+				if ( tribute == null || tribute.Deleted )
+					return;
+
+				Container pack = from.Backpack;
+
 				bool passTest = false;
+				bool paid = true;
 
 				string merit = "bravery";
 				if ( tribute.MyAlignment == "good" ){ merit = "valor"; }
 				else if ( tribute.MyAlignment == "evil" ){ merit = "tenacity"; }
 
-				if ( tribute.MyAlignment == "good" && m_Pay && info.ButtonID > 0 && info.ButtonID < 300 && from.TotalGold >= 5000 && HaveSpecialItemRequirement( from ) )
-				{
-					if ( from.Fame >= 4000 && from.Karma >= 4000 )
-					{
-						from.Fame = from.Fame - 4000;
-						from.Karma = from.Karma - 4000;
-						passTest = true;
-					}
-				}
-				else if ( tribute.MyAlignment == "evil" && m_Pay && info.ButtonID > 0 && info.ButtonID < 300 && from.TotalGold >= 5000 && HaveSpecialItemRequirement( from ) )
-				{
-					if ( from.Fame >= 4000 && from.Karma <= -4000 )
-					{
-						from.Fame = from.Fame - 4000;
-						from.Karma = from.Karma + 4000;
-						passTest = true;
-					}
-				}
-				else if ( tribute.MyAlignment == "neutral" && m_Pay && info.ButtonID > 0 && info.ButtonID < 300 && from.TotalGold >= 5000 && HaveSpecialItemRequirement( from ) )
-				{
-					if ( from.Fame >= 7000 )
-					{
-						from.Fame = from.Fame - 7000;
-						passTest = true;
-					}
-				}
-
-				from.SendSound( 0x55 );
-                Container pack = from.Backpack;
-
 				if ( info.ButtonID >= 100000 )
 				{
 					int page = info.ButtonID - 100000;
 					from.SendGump( new EpicBookGump( from, m_Giver, page, m_Pay ) );
+					return;
 				}
-				else if ( from.TotalGold < 5000 && m_Pay )
+
+				// A valid reward button is 1 to 289 - exactly the labelled rows in
+				// ManualOfItems.GetRelicArtyForBook (everything above returns ""). Close (0) or a
+				// stale/forged id must not pay out, and must not spend gold or fame either.
+				if ( info.ButtonID > 0 && info.ButtonID <= 289 )
 				{
-					from.SendMessage( m_Giver.Name + " needs at least 5,000 gold to construct the item for you.");
+					if ( m_Pay )
+					{
+						string reason = "";
+
+						// Work out whether the tribute can be paid for up front, WITHOUT changing any state yet.
+						if ( from.TotalGold < 5000 )
+						{
+							reason = m_Giver.Name + " needs at least 5,000 gold to construct the item for you.";
+						}
+						else if ( !HaveSpecialItemRequirement( from ) )
+						{
+							reason = m_Giver.Name + " will need a symbol of your " + merit + " (" + GetSpecialItemRequirement( from ) + ").";
+						}
+						else if ( tribute.MyAlignment == "good" && ( from.Fame < 4000 || from.Karma < 4000 ) )
+						{
+							reason = "Your deeds do not grant you a gift of tribute.";
+						}
+						else if ( tribute.MyAlignment == "evil" && ( from.Fame < 4000 || from.Karma > -4000 ) )
+						{
+							reason = "Your deeds do not grant you a gift of tribute.";
+						}
+						else if ( tribute.MyAlignment == "neutral" && from.Fame < 7000 )
+						{
+							reason = "Your deeds do not grant you a gift of tribute.";
+						}
+
+						if ( reason != "" )
+						{
+							from.SendMessage( reason );
+							return;
+						}
+
+						// Charge the gold BEFORE the fame/karma cost. If the gold cannot actually be
+						// consumed, the player is told and keeps everything.
+						if ( pack == null || !pack.ConsumeTotal( typeof( Gold ), 5000 ) )
+						{
+							from.SendMessage( m_Giver.Name + " needs at least 5,000 gold in your backpack to construct the item for you." );
+							return;
+						}
+
+						// Gold is gone, so the tribute is now earned. Take the fame/karma.
+						if ( tribute.MyAlignment == "good" )
+						{
+							if ( from.Fame >= 4000 && from.Karma >= 4000 )
+							{
+								from.Fame = from.Fame - 4000;
+								from.Karma = from.Karma - 4000;
+								passTest = true;
+							}
+						}
+						else if ( tribute.MyAlignment == "evil" )
+						{
+							if ( from.Fame >= 4000 && from.Karma <= -4000 )
+							{
+								from.Fame = from.Fame - 4000;
+								from.Karma = from.Karma + 4000;
+								passTest = true;
+							}
+						}
+						else if ( tribute.MyAlignment == "neutral" )
+						{
+							if ( from.Fame >= 7000 )
+							{
+								from.Fame = from.Fame - 7000;
+								passTest = true;
+							}
+						}
+
+						// The checks above already proved this; if it ever fails, refund rather than eat the cost.
+						if ( passTest == false )
+						{
+							from.AddToBackpack( new Gold( 5000 ) );
+							from.SendMessage( "Your deeds do not grant you a gift of tribute." );
+							return;
+						}
+					}
+					else
+					{
+						// Walk-in tribute gifts are free. Journal (QuestTome) hand-ins also arrive here with
+						// m_Pay false, but only after the journal itself has confirmed the four quest goals.
+						passTest = true;
+					}
 				}
-				else if ( !(HaveSpecialItemRequirement( from )) && m_Pay )
+				else
 				{
-					from.SendMessage( m_Giver.Name + " will need the a symbol of your " + merit + " (" + GetSpecialItemRequirement( from ) + ").");
+					paid = false;
 				}
-				else if ( ( passTest == true && pack.ConsumeTotal(typeof(Gold), 5000) ) || !m_Pay )
+
+				if ( paid )
 				{
 					ClearSpecialItemRequirement( from );
 
@@ -1172,6 +1258,7 @@ namespace Server.Mobiles
 						if ( sArty == "Talisman, Totem" ){ sArty = "Talisman"; }
 						sArty = sArty + " " + tribute.MyItemText;
 
+					// A blank name means the button id maps to no reward row, so nothing is owed.
 					if ( sName != "" )
 					{
 						Type itemType = ScriptCompiler.FindTypeByName( sType );
@@ -1202,11 +1289,66 @@ namespace Server.Mobiles
 						from.SendMessage( sMessage );
 						from.PlaySound( 0x3D );
 					}
+
+					// Runs for a paid tribute and for a journal hand-in alike, and only once the reward
+					// has been granted. It awards the giver's 1,000 fame/karma and destroys the finished
+					// journal (a plain paid tribute has no flagged journal, so it is a no-op there).
+					ClaimFinishedJournals( from, m_Giver );
 				}
-				else if ( passTest == false && info.ButtonID > 0 && info.ButtonID < 262 )
+				else if ( info.ButtonID > 0 )
 				{
 					from.SendMessage( "Your deeds do not grant you a gift of tribute.");
 				}
+			}
+		}
+
+		// A finished journal stays in the player's pack while the tribute reward gump is open, so a
+		// failed or abandoned reward can never destroy the quest. Only once the reward has actually been
+		// granted is the giver's fame/karma awarded and the journal destroyed. Both happen here, so they
+		// cannot drift apart, and only for journals flagged by the hand-in above that belong to this giver.
+		public static void ClaimFinishedJournals( Mobile owner, Mobile giver )
+		{
+			if ( owner == null || giver == null )
+				return;
+
+			EpicCharacter character = giver as EpicCharacter;
+
+			if ( character == null || character.Deleted )
+				return;
+
+			// Same test the hand-in uses: the journal must actually belong to this giver.
+			string giverName = giver.Name + " " + giver.Title;
+
+			List<Item> targets = new List<Item>();
+
+			foreach ( Item item in World.Items.Values )
+			{
+				QuestTome tome = item as QuestTome;
+
+				if ( tome != null && !tome.Deleted && tome.AwaitingTributeReward && tome.QuestTomeOwner == owner
+					&& ( tome.QuestTomeNPCGood == giverName || tome.QuestTomeNPCEvil == giverName ) )
+				{
+					targets.Add( tome );
+				}
+			}
+
+			if ( targets.Count == 0 )
+				return;
+
+			// The giver's reward for the hand-in: 1,000 fame, and 1,000 karma in the giver's direction.
+			// This is the same award the hand-in itself used to make; AwardFame/AwardKarma are called
+			// unchanged so their clamping, KarmaLocked handling and messages all stay exactly as they
+			// were. It now runs here, per claim, and only when a finished journal was actually present.
+			int KarmaFame = 1000;
+
+			Titles.AwardFame( owner, KarmaFame, true );
+
+			if ( character.MyAlignment == "evil" ){ Titles.AwardKarma( owner, -KarmaFame, true ); }
+			else if ( character.MyAlignment == "good" ){ Titles.AwardKarma( owner, KarmaFame, true ); }
+
+			for ( int i = 0; i < targets.Count; ++i )
+			{
+				targets[i].Delete();
 			}
 		}
 
@@ -1466,20 +1608,22 @@ namespace Server.Mobiles
 				if ( book.QuestTomeOwner == from && ( book.QuestTomeNPCGood == this.Name + " " + this.Title || book.QuestTomeNPCEvil == this.Name + " " + this.Title ) )
 				{
 					bool handled = book.QuestTomeGoals > 3;
+
+					// Only a finished journal can be waiting for a reward; ignore any stale flag.
+					if ( !handled )
+						book.AwaitingTributeReward = false;
+
 					string sMessage = "";
 					if ( handled )
 					{
 						string success = "has found " + book.GoalItem4 + " for " + FullName;
 						LoggingFunctions.LogGenericQuest( from, success );
 
-						int KarmaFame = 1000;
-
-						Titles.AwardFame( from, KarmaFame, true );
 						from.SendSound( 0x3D );
 
-						if ( this.MyAlignment == "evil" ){ Titles.AwardKarma( from, -KarmaFame, true ); }
-						else if ( this.MyAlignment == "good" ){ Titles.AwardKarma( from, KarmaFame, true ); }
-
+						// The 1,000 fame/karma used to be awarded here. It now happens in
+						// ClaimFinishedJournals, once the player actually takes the reward, so handing
+						// the journal in and walking away no longer pays out (or can be repeated).
 						if ( this.MyAlignment == "good" )
 						{
 							sMessage = "Ahhh...you found it and perhaps saved us all! Choose your reward.";
@@ -1489,12 +1633,20 @@ namespace Server.Mobiles
 							sMessage = "Good! Everything is going to plan. Choose your reward.";
 						}
 
+						// The finished journal stays in the player's pack until the reward is actually
+						// claimed (EpicBookGump.OnResponse destroys it then), so a failed or abandoned
+						// reward can never eat the quest. While the gump is open this guard stops the
+						// same journal from being turned in a second time.
 						if ( !from.HasGump( typeof( EpicBookGump ) ) )
 						{
-							from.SendGump( new EpicBookGump( from, this, 0, false ) );
+							book.AwaitingTributeReward = true;
+
+							if ( !from.SendGump( new EpicBookGump( from, this, 0, false ) ) )
+							{
+								book.AwaitingTributeReward = false;
+							}
 						}
 
-						dropped.Delete();
 					}
 					else
 					{

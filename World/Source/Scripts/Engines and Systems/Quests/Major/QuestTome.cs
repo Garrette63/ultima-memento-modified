@@ -24,6 +24,11 @@ namespace Server.Items
 		[CommandProperty( AccessLevel.GameMaster )]
 		public Mobile QuestTome_Owner { get{ return QuestTomeOwner; } set{ QuestTomeOwner = value; } }
 
+		// Set when a finished journal is handed in for its tribute reward. The journal stays in the
+		// player's pack and is only destroyed once the reward is actually claimed, so a failed or
+		// abandoned reward can never eat the completed quest.
+		public bool AwaitingTributeReward;
+
 		/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 		public string QuestTomeStoryGood;
@@ -177,6 +182,12 @@ namespace Server.Items
 					this.Delete();
 				}
 			}
+			else if ( AwaitingTributeReward && QuestTomeGoals > 3 )
+			{
+				// A finished journal waiting for its tribute reward. Drop it on the giver to claim
+				// the reward; this also stops a reward gump that was abandoned from being restarted.
+				from.SendMessage( "This quest is complete. Drop the journal on " + QuestTomeNPCGood + " to claim your reward." );
+			}
 			else if ( QuestTomeGoals > 2 && from.Region.Name == QuestTomeDungeon && QuestTomeCitizen != "" )
 			{
 				QuestTomeCitizen = "";
@@ -232,7 +243,10 @@ namespace Server.Items
 		public override void Serialize(GenericWriter writer)
 		{
 			base.Serialize(writer);
-			writer.Write((int)2);
+
+			writer.Write((int) 3);
+
+			writer.Write( AwaitingTributeReward );
 
 			writer.Write( DeliverMap );
 			writer.Write( DeliverX );
@@ -272,7 +286,11 @@ namespace Server.Items
 			switch ( version )
 			{
 				case 2:
+				case 3:
 				{
+					if ( version >= 3 )
+						AwaitingTributeReward = reader.ReadBool();
+
 					DeliverMap = reader.ReadMap();
 					DeliverX = reader.ReadInt();
 					DeliverY = reader.ReadInt();

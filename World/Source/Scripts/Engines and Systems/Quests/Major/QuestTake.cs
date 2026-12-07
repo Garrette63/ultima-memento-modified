@@ -90,6 +90,7 @@ namespace Server.Items
 			tome.QuestTomeDungeon = "";
 			tome.QuestTomeLand = Land.None;
 			tome.QuestTomeType = 0;
+			tome.AwaitingTributeReward = false;
 
 			switch ( Utility.RandomMinMax( 0, 3 ) )
 			{
