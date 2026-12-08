@@ -337,6 +337,16 @@ namespace Server.Items
 			int startX = -1;
 			int startY = -1;
 
+			// Lands are normally measured from the middle of their own map rectangle, which
+			// leaves originX at -1. Lodor is the shard's Felucca facet (its land is 5120x4096
+			// sitting at the map origin), so it keeps the classic Ultima Online sextant origin
+			// instead. Measuring Lodor from the rectangle centre put every reading on the
+			// wrong half of the globe, which is why the Hythloth rendezvous used by Tyball's
+			// journal quest at (1637,2804) read "66 32'S, 64 53'W" instead of the correct
+			// "103 42'S, 22 4'E".
+			int originX = -1;
+			int originY = -1;
+
 			Point3D location = new Point3D( x, y, 0 );
 			Land land = Server.Lands.GetLand( map, location, x, y );
 
@@ -350,7 +360,7 @@ namespace Server.Items
 			}
 			else if ( land == Land.Lodoria && x >= 0 && y >= 0 && x <= 5120 && y <= 4095 )
 			{
-				xWidth = 5120; yHeight = 4095; startX = 0; startY = 0;
+				xWidth = 5120; yHeight = 4096; startX = 0; startY = 0; originX = 1323; originY = 1624;
 			}
 			else if ( land == Land.Serpent && x >= 0 && y >= 0 && x <= 1870 && y <= 2047 )
 			{
@@ -383,8 +393,16 @@ namespace Server.Items
 
 			if ( startX > -1 )
 			{
-				xCenter = (int)(startX+(xWidth/2));
-				yCenter = (int)(startY+(yHeight/2));
+				if ( originX > -1 )
+				{
+					xCenter = originX;
+					yCenter = originY;
+				}
+				else
+				{
+					xCenter = (int)(startX+(xWidth/2));
+					yCenter = (int)(startY+(yHeight/2));
+				}
 			}
 			else
 			{
