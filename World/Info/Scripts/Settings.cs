@@ -450,6 +450,14 @@ namespace Server
 
 		public static bool S_CreaturesSearching = true;
 
+	// If true, enemy NPCs can steal items right out of a player's backpack. This is the thief AI combat behavior
+	// (bandages, reagents, spellbooks, runebooks, potions, scrolls, wands, gold and disarmed weapons) plus the
+	// hide-and-steal move that rogues, elf rogues, ork rogues, pixies and sprites use when they are struck in
+	// melee. Set to false (the default here) so a player can never lose an item that way. The creatures still
+	// fight, hide and disarm as normal, and players may still steal from creatures themselves.
+
+		public static bool S_NPCsStealFromPlayers = false;
+
 	// This is the body value for standard Wyrms. 723 is the newer, larger creatures. 12 is the classic wyrm where
 	// 59 is the dragon body.
 
