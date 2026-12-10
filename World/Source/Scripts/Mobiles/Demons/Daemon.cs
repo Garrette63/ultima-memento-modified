@@ -239,7 +239,7 @@ namespace Server.Mobiles
 		{
 			base.OnGaveMeleeAttack( m );
 
-			if ( 1 == Utility.RandomMinMax( 1, 20 ) && rBlood == "rust" && m is PlayerMobile )
+			if ( MySettings.S_RustEquipmentDamage && 1 == Utility.RandomMinMax( 1, 20 ) && rBlood == "rust" && m is PlayerMobile )
 			{
 				Container cont = m.Backpack;
 				Item iRuined = Server.Items.HiddenTrap.GetMyItem( m );

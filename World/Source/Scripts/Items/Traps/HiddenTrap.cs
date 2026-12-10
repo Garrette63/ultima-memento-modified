@@ -247,7 +247,7 @@ namespace Server.Items
 						}
 						sTrapType = textLog;
 					}
-					else if ( nTrapType == 25 && SavingThrow( m, "Magic", true, this ) == false ) // LOSE ITEM TRAP
+					else if ( MySettings.S_RustEquipmentDamage && nTrapType == 25 && SavingThrow( m, "Magic", true, this ) == false ) // LOSE ITEM TRAP - DISABLED UNLESS MySettings.S_RustEquipmentDamage IS TRUE
 					{
 						textSay = "A trap triggered, almost ruining one of your protected items!";
 						textLog = "a destructive trap";

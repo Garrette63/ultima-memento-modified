@@ -458,6 +458,15 @@ namespace Server
 
 		public static bool S_NPCsStealFromPlayers = false;
 
+	// If true, creatures with rust in their name (rust golems, rust dragons, rust wyrms, rust dracons, rust daemons,
+	// and rust balrons) have a 5% chance when they hit a player in melee to rust one piece of metal equipment that
+	// player is wearing. Rusting deletes the item and leaves rusty junk in its place, so the item is gone for good.
+	// The destructive "lose item" floor trap is also controlled by this switch, and that trap ruins non-metal gear
+	// as well. Set to false (the default here) so a player can never lose an item that way. The rust creatures still
+	// fight with every other ability they have, they simply never rust anything.
+
+		public static bool S_RustEquipmentDamage = false;
+
 	// This is the body value for standard Wyrms. 723 is the newer, larger creatures. 12 is the classic wyrm where
 	// 59 is the dragon body.
 
