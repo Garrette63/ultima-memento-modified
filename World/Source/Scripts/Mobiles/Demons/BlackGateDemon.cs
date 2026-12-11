@@ -140,6 +140,7 @@ namespace Server.Mobiles
 			}
 
 			FragmentOfInfinityDrops.TryDrop( this, MyChest );
+			ChampionSkullDrops.TryDrop( this, MyChest );
 
 			m_MoonTimer = new InternalTimer (this);
 			m_MoonTimer.Start ();

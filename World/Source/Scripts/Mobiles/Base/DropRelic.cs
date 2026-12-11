@@ -20,7 +20,9 @@ namespace Server.Misc
 			if ( !reg.IsPartOf(typeof( Server.Engines.CannedEvil.ChampionSpawnRegion )) )
 			{
 				const int MIN_FAME_FOR_CHAMP_SKULL = 20000;
-				if ( MIN_FAME_FOR_CHAMP_SKULL <= from.Fame )
+				// Elites drop one skull every time from ChampionSkullDrops (#328), so the
+				// old fame-based roll is skipped for them to avoid handing out two.
+				if ( MIN_FAME_FOR_CHAMP_SKULL <= from.Fame && !MobileUtilities.IsElite( from ) )
 				{
 					const int BASE_CHANCE = 10;
 
