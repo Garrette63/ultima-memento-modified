@@ -47,10 +47,12 @@ namespace Server.Mobiles
 			SetResistance(ResistanceType.Energy, 80, 90);
 
 			SetSkill(SkillName.Anatomy, 80.0);
+			SetSkill(SkillName.Psychology, 120.1, 125.0);
+			SetSkill(SkillName.Magery, 120.1, 125.0);
+			SetSkill(SkillName.Meditation, 120.1, 125.0);
 			SetSkill(SkillName.MagicResist, 80, 100.0);
 			SetSkill(SkillName.Tactics, 80.0);
 			SetSkill(SkillName.FistFighting, 80.0);
-			SetSkill(SkillName.Magery, 75.0);
 
 			Fame = 22500;
 			Karma = -22500;

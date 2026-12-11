@@ -50,9 +50,9 @@ namespace Server.Mobiles
 			SetResistance( ResistanceType.Poison, 20, 30 );
 			SetResistance( ResistanceType.Energy, 70, 80 );
 
-			SetSkill( SkillName.Psychology, 80.1, 100.0 );
-			SetSkill( SkillName.Magery, 80.1, 100.0 );
-			SetSkill( SkillName.Meditation, 52.5, 75.0 );
+			SetSkill( SkillName.Psychology, 120.1, 125.0 );
+			SetSkill( SkillName.Magery, 120.1, 125.0 );
+			SetSkill( SkillName.Meditation, 120.1, 125.0 );
 			SetSkill( SkillName.MagicResist, 100.3, 130.0 );
 			SetSkill( SkillName.Tactics, 97.6, 100.0 );
 			SetSkill( SkillName.FistFighting, 97.6, 100.0 );

@@ -34,11 +34,11 @@ namespace Server.Mobiles
 			SetResistance( ResistanceType.Poison, 60, 70 );
 			SetResistance( ResistanceType.Energy, 35, 40 );
 
-			SetSkill( SkillName.Psychology, 120.1, 130.0 );
-			SetSkill( SkillName.Magery, 120.1, 130.0 );
+			SetSkill( SkillName.Psychology, 120.1, 125.0 );
+			SetSkill( SkillName.Magery, 120.1, 125.0 );
 			SetSkill( SkillName.Necromancy, 120.1, 130.0 );
 			SetSkill( SkillName.Spiritualism, 120.1, 130.0 );
-			SetSkill( SkillName.Meditation, 100.1, 101.0 );
+			SetSkill( SkillName.Meditation, 120.1, 125.0 );
 			SetSkill( SkillName.Poisoning, 100.1, 101.0 );
 			SetSkill( SkillName.MagicResist, 175.2, 200.0 );
 			SetSkill( SkillName.Tactics, 90.1, 100.0 );
