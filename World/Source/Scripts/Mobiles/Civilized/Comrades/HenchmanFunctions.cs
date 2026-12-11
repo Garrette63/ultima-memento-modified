@@ -231,13 +231,20 @@ namespace Server.Misc
 			bc.Warmode = fighting || ( owner != null && !owner.Deleted && owner.Warmode );
 		}
 
+		// How long the owner must have stood still before the formation rule
+		// runs - the same one-second "has not moved" test ArcherAI uses.
+		private static readonly TimeSpan m_StandStillDelay = TimeSpan.FromSeconds( 1.0 );
+
 		// Hired henchmen stop within one tile of their owner and mobiles do not
 		// block each other in this shard, so two of them can end up standing on
 		// the same tile - and on the owner's tile - whenever the group comes to
 		// a stop. The higher serial steps to a free tile that is still inside
 		// the AI's stop radius (see BaseAI.WalkMobileRange), which keeps them
 		// side by side without fighting the follow logic. Called from every
-		// henchman's OnThink, before BaseAI.Obey walks it to the owner.
+		// henchman's OnThink, before BaseAI.Obey walks it to the owner, and
+		// only while the owner actually stands still - while the group walks
+		// the escort AI re-walks the henchmen onto each other every step and
+		// the side step would fight it for the same movement timer.
 		public static void KeepFormation( Mobile henchman )
 		{
 			BaseCreature bc = henchman as BaseCreature;
@@ -256,6 +263,17 @@ namespace Server.Misc
 
 			// Only the escort orders walk a henchman back to its owner.
 			if ( bc.ControlOrder != OrderType.Guard && bc.ControlOrder != OrderType.Follow && bc.ControlOrder != OrderType.Come )
+				return;
+
+			// Only once the owner has actually stopped. While the group walks,
+			// the escort AI walks the henchmen back onto each other's tiles
+			// every step, and a side step would fight it for the same movement
+			// timer (DoMove pushes BaseAI.NextMove out by a full step), which
+			// showed up as a shuffle at walking speed. Mobile.LastMoveTime is
+			// stamped by every successful Move, and a second is longer than
+			// every player step (walk 0.4 s, run 0.2 s, mounted 0.1-0.2 s), so
+			// a still-moving client cannot trip this.
+			if ( ( owner.LastMoveTime + m_StandStillDelay ) > DateTime.Now )
 				return;
 
 			// Only once the AI has parked it next to the owner (or teleported
