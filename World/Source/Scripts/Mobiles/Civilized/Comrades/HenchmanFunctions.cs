@@ -231,6 +231,151 @@ namespace Server.Misc
 			bc.Warmode = fighting || ( owner != null && !owner.Deleted && owner.Warmode );
 		}
 
+		// Hired henchmen stop within one tile of their owner and mobiles do not
+		// block each other in this shard, so two of them can end up standing on
+		// the same tile - and on the owner's tile - whenever the group comes to
+		// a stop. The higher serial steps to a free tile that is still inside
+		// the AI's stop radius (see BaseAI.WalkMobileRange), which keeps them
+		// side by side without fighting the follow logic. Called from every
+		// henchman's OnThink, before BaseAI.Obey walks it to the owner.
+		public static void KeepFormation( Mobile henchman )
+		{
+			BaseCreature bc = henchman as BaseCreature;
+
+			if ( bc == null || !IsHiredHenchman( bc ) || !bc.Controlled || bc.Deleted || !bc.Alive )
+				return;
+
+			Mobile owner = bc.ControlMaster;
+
+			if ( owner == null || owner.Deleted || owner.Map != bc.Map )
+				return;
+
+			// Never shuffle a henchman that is busy fighting.
+			if ( bc.Combatant != null || bc.ControlOrder == OrderType.Attack )
+				return;
+
+			// Only the escort orders walk a henchman back to its owner.
+			if ( bc.ControlOrder != OrderType.Guard && bc.ControlOrder != OrderType.Follow && bc.ControlOrder != OrderType.Come )
+				return;
+
+			// Only once the AI has parked it next to the owner (or teleported
+			// it onto the owner's tile, see BaseAI.DoOrderFollow).
+			if ( !owner.InRange( bc, 2 ) )
+				return;
+
+			List<Mobile> escorts = GetNearbyHenchmen( bc, owner );
+
+			if ( !NeedsRoom( bc, owner, escorts ) )
+				return;
+
+			StepAside( bc, owner, escorts );
+		}
+
+		// The other hired henchmen of the same owner that are close enough to
+		// share a tile with us; two tiles covers every legal step target.
+		private static List<Mobile> GetNearbyHenchmen( BaseCreature henchman, Mobile owner )
+		{
+			List<Mobile> escorts = new List<Mobile>();
+			IPooledEnumerable eable = henchman.GetMobilesInRange( 2 );
+
+			try
+			{
+				foreach ( Mobile m in eable )
+				{
+					if ( m == henchman || !IsHiredHenchman( m ) )
+						continue;
+
+					BaseCreature escort = (BaseCreature)m;
+
+					if ( escort.ControlMaster != owner || escort.Deleted || !escort.Alive || escort.Map != henchman.Map )
+						continue;
+
+					escorts.Add( m );
+				}
+			}
+			finally
+			{
+				eable.Free();
+			}
+
+			return escorts;
+		}
+
+		// True when the henchman is standing inside the owner or sharing a tile
+		// with another henchman. Only the higher serial steps away, so a pair
+		// can never trade places on successive AI ticks.
+		private static bool NeedsRoom( BaseCreature henchman, Mobile owner, List<Mobile> escorts )
+		{
+			if ( owner.X == henchman.X && owner.Y == henchman.Y && Math.Abs( owner.Z - henchman.Z ) < 16 )
+				return true;
+
+			for ( int i = 0; i < escorts.Count; ++i )
+			{
+				Mobile escort = escorts[i];
+
+				if ( escort.X != henchman.X || escort.Y != henchman.Y || Math.Abs( escort.Z - henchman.Z ) >= 16 )
+					continue;
+
+				if ( henchman.Serial >= escort.Serial )
+					return true;
+			}
+
+			return false;
+		}
+
+		// Preferred step order around the henchman: first the tile it is already
+		// facing away from the owner, then the two sides, then the other three.
+		private static readonly int[] m_FormationSteps = new int[] { 0, 1, 7, 2, 6, 3, 5, 4 };
+
+		private static void StepAside( BaseCreature henchman, Mobile owner, List<Mobile> escorts )
+		{
+			if ( henchman.AIObject == null || henchman.DisallowAllMoves || henchman.Frozen || henchman.Paralyzed )
+				return;
+
+			Direction away = owner.GetDirectionTo( henchman );
+
+			for ( int i = 0; i < m_FormationSteps.Length; ++i )
+			{
+				Direction d = (Direction)( ( (int)away + m_FormationSteps[i] ) & 0x7 );
+
+				int x = henchman.X;
+				int y = henchman.Y;
+
+				Server.Movement.Movement.Offset( d, ref x, ref y );
+
+				// Never park inside the owner, never leave the AI's stop radius
+				// (it would just walk the henchman straight back) and never share
+				// a tile with the other henchman.
+				if ( owner.X == x && owner.Y == y )
+					continue;
+
+				if ( (int)owner.GetDistanceToSqrt( new Point2D( x, y ) ) > 1 )
+					continue;
+
+				if ( IsHenchmanTile( escorts, x, y, henchman.Z ) )
+					continue;
+
+				if ( !henchman.Map.CanFit( x, y, henchman.Z, 16, false, false ) )
+					continue;
+
+				if ( henchman.AIObject.DoMove( d ) )
+					return;
+			}
+		}
+
+		private static bool IsHenchmanTile( List<Mobile> escorts, int x, int y, int z )
+		{
+			for ( int i = 0; i < escorts.Count; ++i )
+			{
+				Mobile escort = escorts[i];
+
+				if ( escort.X == x && escort.Y == y && Math.Abs( escort.Z - z ) < 16 )
+					return true;
+			}
+
+			return false;
+		}
+
 		public static bool OnMoving( Mobile m, Point3D oldLocation, Mobile from, DateTime m_NextMorale )
 		{
 			bool GoAway = false;

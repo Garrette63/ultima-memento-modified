@@ -161,6 +161,7 @@ namespace Server.Mobiles
 		{
 			base.OnThink();
 			HenchmanFunctions.MirrorWarMode( this );
+			HenchmanFunctions.KeepFormation( this );
 		}
 
 		public override bool CanBeRenamedBy( Mobile from ){ return false; }
