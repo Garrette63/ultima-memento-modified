@@ -949,7 +949,8 @@ namespace Server.Gumps
 
             AddButton(667, 12, 4017, 4017, 0, GumpButtonType.Reply, 0);
 
-            AddButton(260, 12, 4011, 4011, 666, GumpButtonType.Reply, 0);
+            // Aligned with the third stat column (the one headed by "Hit Chance", label x=500)
+            AddButton(500, 12, 4011, 4011, 666, GumpButtonType.Reply, 0);
             string warnColor = "#7ab582";
             string warnMsg = "Innocent";
             if (Server.Misc.GetPlayerInfo.IsWanted(from))
@@ -958,7 +959,7 @@ namespace Server.Gumps
                 warnMsg = "Guilty";
             }
 
-            AddHtml(293, 16, 60, 20, @"<BODY><BASEFONT Color=" + warnColor + ">" + warnMsg + "</BASEFONT></BODY>", (bool)false, (bool)false);
+            AddHtml(533, 16, 60, 20, @"<BODY><BASEFONT Color=" + warnColor + ">" + warnMsg + "</BASEFONT></BODY>", (bool)false, (bool)false);
 
             var colAB = new YPosition(45, 35);
 
