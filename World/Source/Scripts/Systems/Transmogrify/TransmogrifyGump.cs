@@ -96,7 +96,7 @@ namespace Server.Items
 			// changed only by the Rename button. m_StartName is the value the picker
 			// opened with, so Apply can tell an untouched CURRENT from a renamed one.
 			// m_RenameText is the not-yet-sent text in the Rename line.
-			m_Name = name ?? ItemLabel( item );
+			m_Name = name ?? VisibleName( item );
 			m_StartName = startName ?? m_Name;
 			m_RenameText = renameText ?? "";
 
@@ -111,7 +111,7 @@ namespace Server.Items
 				originalArt = item.ItemID;
 
 			if ( !TransmogrifyRegistry.TryGetOriginalName( item, out originalName ) || string.IsNullOrEmpty( originalName ) )
-				originalName = ItemLabel( item );
+				originalName = VisibleName( item );
 
 			// ---- the paperdoll model: the player's own body and outfit with this slot
 			// swapped. The mobile is announced once (Present); the window is only asked
@@ -353,6 +353,20 @@ namespace Server.Items
 				return item.Name;
 
 			return TransmogrifyCatalog.BaseName( item );
+		}
+
+		// What the tooltip actually prints as the item's name. Loot and artifact
+		// items often carry an authored ColorText1 caption, which is the header the
+		// player sees instead of Name; the picker must start from that.
+		private static string VisibleName( Item item )
+		{
+			if ( item == null )
+				return "";
+
+			if ( !string.IsNullOrEmpty( item.ColorText1 ) && item.ColorText1.Trim().Length > 0 )
+				return item.ColorText1;
+
+			return ItemLabel( item );
 		}
 
 		// The pending text in the Rename line, or the value this draw was built with
@@ -616,7 +630,7 @@ namespace Server.Items
 					bool named = TransmogrifyRegistry.TryGetOriginalName( m_Item, out originalName );
 
 					bool changed = m_Item.ItemID != originalArt
-						|| ( named && !string.Equals( ItemLabel( m_Item ), originalName ?? "", StringComparison.Ordinal ) );
+						|| ( named && !string.Equals( VisibleName( m_Item ), originalName ?? "", StringComparison.Ordinal ) );
 
 					if ( !TransmogrifyRegistry.Revert( m_Item ) )
 					{
@@ -687,6 +701,13 @@ namespace Server.Items
 				if ( !string.Equals( name, m_StartName, StringComparison.Ordinal ) )
 				{
 					string newName = SanitizeName( name );
+
+					// An authored ColorText1 caption is what the tooltip shows; clear
+					// it when renaming so the normal Name line becomes the item's
+					// visible name and survives moves/tooltip rebuilds. Revert restores
+					// the original caption from the registry.
+					if ( !string.IsNullOrEmpty( m_Item.ColorText1 ) && m_Item.ColorText1.Trim().Length > 0 )
+						m_Item.ColorText1 = null;
 
 					m_Item.Name = ( newName.Length == 0 || newName == m_Item.DefaultName ) ? null : newName;
 

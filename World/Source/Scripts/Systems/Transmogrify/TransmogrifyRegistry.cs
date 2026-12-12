@@ -29,6 +29,12 @@ namespace Server.Items
 			public bool HasName;
 			public bool NameIsDefault;
 
+			// An authored ColorText1 caption, when the item had one. That caption
+			// is the line the tooltip actually shows, so a rename clears it; Revert
+			// puts the original caption back.
+			public string Caption;
+			public bool HasCaption;
+
 			// Weapons only: the hit and miss sounds in force when this baseline was
 			// recorded. A reshape now borrows the chosen art's sounds, so Revert
 			// needs the original pair to give the item its own voice back.
@@ -94,10 +100,10 @@ namespace Server.Items
 
 			Original original;
 
-			if ( !m_Table.TryGetValue( item.Serial.Value, out original ) || !original.HasName )
+			if ( !m_Table.TryGetValue( item.Serial.Value, out original ) || ( !original.HasName && !original.HasCaption ) )
 				return false;
 
-			name = original.Name;
+			name = original.HasCaption ? original.Caption : original.Name;
 
 			return true;
 		}
@@ -187,6 +193,11 @@ namespace Server.Items
 			original.NameIsDefault = string.IsNullOrEmpty( name ) || name == item.DefaultName;
 			original.Name = string.IsNullOrEmpty( name ) ? TransmogrifyCatalog.BaseName( item ) : name;
 
+			string caption = item.ColorText1;
+
+			original.HasCaption = !string.IsNullOrEmpty( caption ) && caption.Trim().Length > 0;
+			original.Caption = original.HasCaption ? caption : null;
+
 			// Capture a weapon's voice before the art changes; the new art's
 			// HitSound/MissSound is written over it on Apply.
 			BaseWeapon weapon = item as BaseWeapon;
@@ -266,6 +277,11 @@ namespace Server.Items
 			if ( original.HasName )
 				item.Name = original.NameIsDefault ? null : original.Name;
 
+			// Put an authored caption back too; the rename cleared it so the Name
+			// line would be the visible one.
+			if ( original.HasCaption )
+				item.ColorText1 = string.IsNullOrEmpty( original.Caption ) ? null : original.Caption;
+
 			return true;
 		}
 
@@ -340,6 +356,16 @@ namespace Server.Items
 						// A hand-edited or truncated empty name is implicit by nature.
 						if ( string.IsNullOrEmpty( original.Name ) )
 							original.NameIsDefault = true;
+					}
+
+					// A caption is only written when the item had an authored one.
+					if ( node.HasAttribute( "caption" ) )
+					{
+						original.HasCaption = true;
+						original.Caption = node.GetAttribute( "caption" );
+
+						if ( string.IsNullOrEmpty( original.Caption ) )
+							original.HasCaption = false;
 					}
 
 					// Rows written before sounds were tracked carry neither attribute;
@@ -422,6 +448,11 @@ namespace Server.Items
 						if ( kv.Value.NameIsDefault )
 							xml.WriteAttributeString( "namedefault", "true" );
 					}
+
+					// The authored caption, when there was one; a rename clears it
+					// and Revert restores it from this attribute.
+					if ( kv.Value.HasCaption )
+						xml.WriteAttributeString( "caption", kv.Value.Caption ?? "" );
 
 					// The sound pair exists only for weapons whose baseline captured
 					// it; decimal keeps a -1 (class default) readable. Rows from
