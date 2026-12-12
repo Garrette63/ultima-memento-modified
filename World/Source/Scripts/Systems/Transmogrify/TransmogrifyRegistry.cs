@@ -21,6 +21,13 @@ namespace Server.Items
 			public int ItemID;
 			public int Hue;
 
+			// Weapons only: the hit and miss sounds in force when this baseline was
+			// recorded. A reshape now borrows the chosen art's sounds, so Revert
+			// needs the original pair to give the item its own voice back.
+			public bool HasSounds;
+			public int HitSound;
+			public int MissSound;
+
 			// Set from the picker's "Loot Tier" switch: the item keeps its own look
 			// and stats but is left out of the loot-tier display (no tier line, no
 			// combined rank line, no tier name tint, no tier label hue).
@@ -142,6 +149,17 @@ namespace Server.Items
 			original.ItemID = item.ItemID;
 			original.Hue = item.Hue;
 
+			// Capture a weapon's voice before the art changes; the new art's
+			// HitSound/MissSound is written over it on Apply.
+			BaseWeapon weapon = item as BaseWeapon;
+
+			if ( weapon != null )
+			{
+				original.HasSounds = true;
+				original.HitSound = weapon.HitSound;
+				original.MissSound = weapon.MissSound;
+			}
+
 			m_Table[serial] = original;
 		}
 
@@ -196,6 +214,12 @@ namespace Server.Items
 			// we captured can only differ if the player dyed the item afterwards - and
 			// a revert must not undo their own dye work.
 			TransmogrifyTool.SetAppearance( item, original.ItemID );
+
+			// A weapon also gets its own strike and miss sounds back. Rows written
+			// before sounds were tracked carry no pair; their item was never given
+			// another art's voice, so there is nothing to undo.
+			if ( original.HasSounds )
+				TransmogrifyTool.SetWeaponSounds( item, original.HitSound, original.MissSound );
 
 			return true;
 		}
@@ -260,6 +284,19 @@ namespace Server.Items
 					original.Hue = hue;
 					original.TierHidden = IsTrue( node.GetAttribute( "tier" ) );
 
+					// Rows written before sounds were tracked carry neither attribute;
+					// their item never borrowed another art's voice, so there is
+					// nothing to restore and HasSounds stays false.
+					string hit = node.GetAttribute( "hit" );
+					string miss = node.GetAttribute( "miss" );
+
+					if ( !string.IsNullOrEmpty( hit ) || !string.IsNullOrEmpty( miss ) )
+					{
+						original.HasSounds = true;
+						original.HitSound = ParseInt( hit );
+						original.MissSound = ParseInt( miss );
+					}
+
 					m_Table[serial] = original;
 				}
 
@@ -316,6 +353,15 @@ namespace Server.Items
 					xml.WriteAttributeString( "serial", "0x" + kv.Key.ToString( "X8" ) );
 					xml.WriteAttributeString( "id", "0x" + kv.Value.ItemID.ToString( "X4" ) );
 					xml.WriteAttributeString( "hue", kv.Value.Hue.ToString() );
+
+					// The sound pair exists only for weapons whose baseline captured
+					// it; decimal keeps a -1 (class default) readable. Rows from
+					// before this was tracked simply have neither attribute.
+					if ( kv.Value.HasSounds )
+					{
+						xml.WriteAttributeString( "hit", kv.Value.HitSound.ToString() );
+						xml.WriteAttributeString( "miss", kv.Value.MissSound.ToString() );
+					}
 
 					// only written when the picker's Loot Tier switch is off, so the
 					// file stays exactly as it was for everything else

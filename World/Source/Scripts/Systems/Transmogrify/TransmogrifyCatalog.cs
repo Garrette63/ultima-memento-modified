@@ -24,11 +24,20 @@ namespace Server.Items
 		public bool IsClothing;
 		public bool IsTrinket;
 
+		// The sounds the art makes when a swing lands or misses. A weapon's voice
+		// lives on its class (DefHitSound/DefMissSound), so it is captured from the
+		// weapon that supplies the appearance and carried onto whatever is reshaped
+		// into it - a whip turned into a club must thud, not crack. HasSounds stays
+		// false for art that is not a weapon and has no strike sound of its own.
+		public int HitSound;
+		public int MissSound;
+		public bool HasSounds;
+
 		// Weapon arts can be shared too; every weapon skill that can use this art is
 		// kept, so a weapon may only be reshaped into another weapon of its own skill.
 		public List<SkillName> WeaponSkills;
 
-		public TransmogrifyOption( int itemID, int hue, string name, string source, Layer layer, Type sourceType, bool hasWeaponSkill, SkillName weaponSkill )
+		public TransmogrifyOption( int itemID, int hue, string name, string source, Layer layer, Type sourceType, bool hasWeaponSkill, SkillName weaponSkill, int hitSound, int missSound )
 		{
 			ItemID = itemID;
 			Hue = hue;
@@ -37,10 +46,10 @@ namespace Server.Items
 			Layer = layer;
 			WeaponSkills = new List<SkillName>();
 
-			AddSource( sourceType, hasWeaponSkill, weaponSkill );
+			AddSource( sourceType, hasWeaponSkill, weaponSkill, hitSound, missSound );
 		}
 
-		public void AddSource( Type sourceType, bool hasWeaponSkill, SkillName weaponSkill )
+		public void AddSource( Type sourceType, bool hasWeaponSkill, SkillName weaponSkill, int hitSound, int missSound )
 		{
 			if ( sourceType == null )
 				return;
@@ -63,6 +72,16 @@ namespace Server.Items
 
 				if ( hasWeaponSkill && !WeaponSkills.Contains( weaponSkill ) )
 					WeaponSkills.Add( weaponSkill );
+
+				// The first class that supplies this art also supplies its voice.
+				// Art is visual: when two classes share one, the sounds they make
+				// are normally the same pair anyway.
+				if ( !HasSounds )
+				{
+					HitSound = hitSound;
+					MissSound = missSound;
+					HasSounds = true;
+				}
 			}
 		}
 
@@ -298,6 +317,8 @@ namespace Server.Items
 					BaseWeapon weapon = made as BaseWeapon;
 					SkillName weaponSkill = weapon != null ? weapon.Skill : SkillName.Swords;
 					bool hasWeaponSkill = weapon != null;
+					int hitSound = weapon != null ? weapon.HitSound : 0;
+					int missSound = weapon != null ? weapon.MissSound : 0;
 
 					string key = ( (int)layer ) + ":" + made.ItemID;
 
@@ -306,9 +327,9 @@ namespace Server.Items
 					if ( seen.TryGetValue( key, out existing ) )
 					{
 						// The same art can come from a gift/artifact wrapper or from a
-						// second class; merge its family and weapon skill into the entry
-						// already in the table.
-						existing.AddSource( t, hasWeaponSkill, weaponSkill );
+						// second class; merge its family, weapon skill and voice into the
+						// entry already in the table.
+						existing.AddSource( t, hasWeaponSkill, weaponSkill, hitSound, missSound );
 						continue;
 					}
 
@@ -320,7 +341,7 @@ namespace Server.Items
 						table[layer] = list;
 					}
 
-					TransmogrifyOption option = new TransmogrifyOption( made.ItemID, 0, DisplayName( made, t ), t.Name, layer, t, hasWeaponSkill, weaponSkill );
+					TransmogrifyOption option = new TransmogrifyOption( made.ItemID, 0, DisplayName( made, t ), t.Name, layer, t, hasWeaponSkill, weaponSkill, hitSound, missSound );
 
 					seen[key] = option;
 					list.Add( option );

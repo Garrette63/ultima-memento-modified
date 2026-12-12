@@ -562,8 +562,9 @@ namespace Server.Items
 				TransmogrifyRegistry.Remember( m_Item );
 
 				// Only the appearance changes; the item keeps its own properties,
-				// hue and slot. GraphicID follows when it simply mirrored ItemID.
-				TransmogrifyTool.SetAppearance( m_Item, pick.ItemID );
+				// hue and slot. GraphicID follows when it simply mirrored ItemID,
+				// and a weapon takes the hit/miss sounds of the shape it now wears.
+				TransmogrifyTool.SetAppearance( m_Item, pick );
 
 				from.SendSound( 0x57 );
 

@@ -62,6 +62,36 @@ namespace Server.Items
 			item.ItemID = itemID;
 		}
 
+		// The option-aware version: the appearance plus the voice that belongs to
+		// it. A weapon's strike and miss sounds live on its class, not on its art,
+		// so a whip reshaped into a club would otherwise keep cracking. The sounds
+		// are applied even when the art is already the one picked, which lets an
+		// item transmogrified before this rule existed be put right by applying its
+		// current shape again.
+		public static void SetAppearance( Item item, TransmogrifyOption option )
+		{
+			if ( item == null || item.Deleted || option == null )
+				return;
+
+			SetAppearance( item, option.ItemID );
+
+			if ( option.HasSounds )
+				SetWeaponSounds( item, option.HitSound, option.MissSound );
+		}
+
+		// Puts a weapon's hit and miss sounds to a given pair. Harmless on anything
+		// that is not a weapon; -1 restores the class defaults.
+		public static void SetWeaponSounds( Item item, int hitSound, int missSound )
+		{
+			BaseWeapon weapon = item as BaseWeapon;
+
+			if ( weapon == null || weapon.Deleted )
+				return;
+
+			weapon.HitSound = hitSound;
+			weapon.MissSound = missSound;
+		}
+
 		public override void OnDoubleClick( Mobile from )
 		{
 			if ( Deleted || from == null || from.Deleted )
