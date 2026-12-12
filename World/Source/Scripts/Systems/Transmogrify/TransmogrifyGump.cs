@@ -702,6 +702,16 @@ namespace Server.Items
 				{
 					string newName = SanitizeName( name );
 
+					// A name the player actually typed (not blank and not the class
+					// default) is a player-authored name. Gift artefacts re-apply
+					// their template name whenever they are lifted
+					// (Arty.setArtifact); the registry flag tells that repair not
+					// to undo this one. Set it before the name changes so a row
+					// created here captures the pre-rename values.
+					bool custom = newName.Length > 0 && newName != m_Item.DefaultName;
+
+					TransmogrifyRegistry.SetRenamed( m_Item, custom );
+
 					// An authored ColorText1 caption is what the tooltip shows; clear
 					// it when renaming so the normal Name line becomes the item's
 					// visible name and survives moves/tooltip rebuilds. Revert restores
@@ -709,7 +719,7 @@ namespace Server.Items
 					if ( !string.IsNullOrEmpty( m_Item.ColorText1 ) && m_Item.ColorText1.Trim().Length > 0 )
 						m_Item.ColorText1 = null;
 
-					m_Item.Name = ( newName.Length == 0 || newName == m_Item.DefaultName ) ? null : newName;
+					m_Item.Name = custom ? newName : null;
 
 					// Name is part of the tooltip; re-send it so the change shows at once.
 					VendorValue.RefreshTooltip( from, m_Item );

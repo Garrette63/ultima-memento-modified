@@ -29,6 +29,12 @@ namespace Server.Items
 			public bool HasName;
 			public bool NameIsDefault;
 
+			// The player renamed this item through the picker and the rename is
+			// still in force. Gift artefacts re-apply their template name every
+			// time they are lifted (Arty.setArtifact), which would otherwise undo
+			// the rename the moment the item is moved.
+			public bool Renamed;
+
 			// An authored ColorText1 caption, when the item had one. That caption
 			// is the line the tooltip actually shows, so a rename clears it; Revert
 			// puts the original caption back.
@@ -106,6 +112,77 @@ namespace Server.Items
 			name = original.HasCaption ? original.Caption : original.Name;
 
 			return true;
+		}
+
+		// True when the item currently carries a name the player set through the
+		// picker. Arty.setArtifact consults this on every lift of a gift artefact,
+		// because its template-name repair would otherwise undo the rename the
+		// moment the item is moved. The flag is stored with the row and upgraded
+		// for rows written by older builds in Load.
+		public static bool IsRenamed( Item item )
+		{
+			if ( item == null || item.Deleted )
+				return false;
+
+			Original original;
+
+			return m_Table.TryGetValue( item.Serial.Value, out original ) && original.Renamed;
+		}
+
+		// Records whether the item's current name was authored by the player
+		// through the picker. Apply calls it before writing the new name, so a
+		// missing row still captures the pre-rename name; Revert clears it when
+		// it puts the recorded name back.
+		public static void SetRenamed( Item item, bool renamed )
+		{
+			if ( item == null || item.Deleted )
+				return;
+
+			Original original;
+
+			if ( !m_Table.TryGetValue( item.Serial.Value, out original ) )
+			{
+				if ( !renamed )
+					return; // nothing stored, nothing to flag
+
+				Remember( item );
+
+				if ( !m_Table.TryGetValue( item.Serial.Value, out original ) )
+					return;
+			}
+
+			original.Renamed = renamed;
+		}
+
+		// What the tooltip shows as the item's name: an authored caption wins,
+		// then the stored/default Name, then the base-art label. Mirrors
+		// TransmogrifyGump.VisibleName so the load-time upgrade below sees the
+		// same text the player does.
+		private static string VisibleName( Item item )
+		{
+			if ( item == null )
+				return "";
+
+			if ( !string.IsNullOrEmpty( item.ColorText1 ) && item.ColorText1.Trim().Length > 0 )
+				return item.ColorText1;
+
+			if ( !string.IsNullOrEmpty( item.Name ) )
+				return item.Name;
+
+			return TransmogrifyCatalog.BaseName( item );
+		}
+
+		// True when the item's visible name no longer matches the one captured
+		// with the baseline. Used once, at load, to upgrade rows written before
+		// the Renamed flag existed: any such rename must survive a lift.
+		private static bool NameDiffersFromRecord( Item item, Original original )
+		{
+			string recorded = original.HasCaption ? original.Caption : original.Name;
+
+			if ( string.IsNullOrEmpty( recorded ) )
+				return false;
+
+			return !string.Equals( VisibleName( item ), recorded, StringComparison.Ordinal );
 		}
 
 		public static int Count
@@ -275,7 +352,13 @@ namespace Server.Items
 			// and truly nameless items return to exactly what they had. Rows written
 			// before names were tracked leave the current name alone.
 			if ( original.HasName )
+			{
 				item.Name = original.NameIsDefault ? null : original.Name;
+
+				// The recorded name is back, so the item no longer carries a
+				// player-authored name that a later lift must protect.
+				original.Renamed = false;
+			}
 
 			// Put an authored caption back too; the rename cleared it so the Name
 			// line would be the visible one.
@@ -333,7 +416,9 @@ namespace Server.Items
 						continue;
 
 					// the item may have been deleted since the file was written
-					if ( World.FindItem( (Serial) serial ) == null )
+					Item item = World.FindItem( (Serial) serial );
+
+					if ( item == null )
 					{
 						dropped++;
 						continue;
@@ -367,6 +452,15 @@ namespace Server.Items
 						if ( string.IsNullOrEmpty( original.Caption ) )
 							original.HasCaption = false;
 					}
+
+					// The rename flag is authoritative when written. Files from
+					// builds that predate it have no attribute, so upgrade the row
+					// here: a visible name that no longer matches the recorded one
+					// means the player had already renamed the item.
+					if ( node.HasAttribute( "renamed" ) )
+						original.Renamed = IsTrue( node.GetAttribute( "renamed" ) );
+					else
+						original.Renamed = NameDiffersFromRecord( item, original );
 
 					// Rows written before sounds were tracked carry neither attribute;
 					// their item never borrowed another art's voice, so there is
@@ -467,6 +561,11 @@ namespace Server.Items
 					// file stays exactly as it was for everything else
 					if ( kv.Value.TierHidden )
 						xml.WriteAttributeString( "tier", "off" );
+
+					// Written for every row so a rename the player later cleared
+					// stays cleared: without the attribute, Load would treat the
+					// row as one from an older build and compare names again.
+					xml.WriteAttributeString( "renamed", kv.Value.Renamed ? "true" : "false" );
 
 					xml.WriteEndElement();
 				}

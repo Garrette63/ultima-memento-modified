@@ -31,7 +31,13 @@ namespace Server.Misc
 				if ( itemType != null )
 				{
 					arty = (Item)Activator.CreateInstance(itemType);
-					item.Name = arty.Name;
+
+					// A name the player set through the transmogrify picker is not
+					// part of the artefact's template and must survive every lift;
+					// without this guard the repair below reverted the rename the
+					// moment the item was moved.
+					if ( !TransmogrifyRegistry.IsRenamed( item ) )
+						item.Name = arty.Name;
 
 					if ( !MySettings.S_ChangeArtyLook )
 					{
