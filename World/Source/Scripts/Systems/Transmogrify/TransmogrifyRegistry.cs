@@ -21,6 +21,14 @@ namespace Server.Items
 			public int ItemID;
 			public int Hue;
 
+			// The item's name when the baseline was taken. NameIsDefault marks a
+			// look whose visible name came from the class/default or the base art
+			// rather than a stored custom name; Revert must clear the stored name
+			// in that case instead of writing the label back as a custom one.
+			public string Name;
+			public bool HasName;
+			public bool NameIsDefault;
+
 			// Weapons only: the hit and miss sounds in force when this baseline was
 			// recorded. A reshape now borrows the chosen art's sounds, so Revert
 			// needs the original pair to give the item its own voice back.
@@ -70,6 +78,26 @@ namespace Server.Items
 				return false;
 
 			itemID = original.ItemID;
+
+			return true;
+		}
+
+		// The name recorded with the baseline. False when the row predates name
+		// tracking (or no row exists), in which case the caller shows the item's
+		// current label instead.
+		public static bool TryGetOriginalName( Item item, out string name )
+		{
+			name = null;
+
+			if ( item == null )
+				return false;
+
+			Original original;
+
+			if ( !m_Table.TryGetValue( item.Serial.Value, out original ) || !original.HasName )
+				return false;
+
+			name = original.Name;
 
 			return true;
 		}
@@ -149,6 +177,16 @@ namespace Server.Items
 			original.ItemID = item.ItemID;
 			original.Hue = item.Hue;
 
+			// The name is part of the look too. `Item.Name` also returns a class's
+			// DefaultName, which must be cleared rather than written back as a
+			// custom name on Revert; a truly nameless item is shown by its base art
+			// name, so record that label for the picker while marking it implicit.
+			string name = item.Name;
+
+			original.HasName = true;
+			original.NameIsDefault = string.IsNullOrEmpty( name ) || name == item.DefaultName;
+			original.Name = string.IsNullOrEmpty( name ) ? TransmogrifyCatalog.BaseName( item ) : name;
+
 			// Capture a weapon's voice before the art changes; the new art's
 			// HitSound/MissSound is written over it on Apply.
 			BaseWeapon weapon = item as BaseWeapon;
@@ -221,6 +259,13 @@ namespace Server.Items
 			if ( original.HasSounds )
 				TransmogrifyTool.SetWeaponSounds( item, original.HitSound, original.MissSound );
 
+			// The name is restored with the art. A recorded implicit name clears the
+			// custom name instead of writing the label back, so DefaultName classes
+			// and truly nameless items return to exactly what they had. Rows written
+			// before names were tracked leave the current name alone.
+			if ( original.HasName )
+				item.Name = original.NameIsDefault ? null : original.Name;
+
 			return true;
 		}
 
@@ -283,6 +328,19 @@ namespace Server.Items
 					original.ItemID = itemID;
 					original.Hue = hue;
 					original.TierHidden = IsTrue( node.GetAttribute( "tier" ) );
+
+					// Rows written before names were tracked have no name attribute;
+					// their item never had a name borrowed, so Revert leaves it alone.
+					if ( node.HasAttribute( "name" ) )
+					{
+						original.HasName = true;
+						original.Name = node.GetAttribute( "name" );
+						original.NameIsDefault = IsTrue( node.GetAttribute( "namedefault" ) );
+
+						// A hand-edited or truncated empty name is implicit by nature.
+						if ( string.IsNullOrEmpty( original.Name ) )
+							original.NameIsDefault = true;
+					}
 
 					// Rows written before sounds were tracked carry neither attribute;
 					// their item never borrowed another art's voice, so there is
@@ -353,6 +411,17 @@ namespace Server.Items
 					xml.WriteAttributeString( "serial", "0x" + kv.Key.ToString( "X8" ) );
 					xml.WriteAttributeString( "id", "0x" + kv.Value.ItemID.ToString( "X4" ) );
 					xml.WriteAttributeString( "hue", kv.Value.Hue.ToString() );
+
+					// The name is part of the baseline. `namedefault` records that
+					// the visible name was implicit, so Revert clears rather than
+					// writes it back; the label is kept for the picker's ORIGINAL pane.
+					if ( kv.Value.HasName )
+					{
+						xml.WriteAttributeString( "name", kv.Value.Name ?? "" );
+
+						if ( kv.Value.NameIsDefault )
+							xml.WriteAttributeString( "namedefault", "true" );
+					}
 
 					// The sound pair exists only for weapons whose baseline captured
 					// it; decimal keeps a -1 (class default) readable. Rows from

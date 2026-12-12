@@ -314,6 +314,11 @@ namespace Server.Items
 					if ( !IsWearable( layer ) )
 						continue;
 
+					// Art deliberately kept out of the picker: the demon-wings cloak and
+					// the technology laser swords.
+					if ( IsExcludedAppearance( made.ItemID ) )
+						continue;
+
 					BaseWeapon weapon = made as BaseWeapon;
 					SkillName weaponSkill = weapon != null ? weapon.Skill : SkillName.Swords;
 					bool hasWeaponSkill = weapon != null;
@@ -427,6 +432,24 @@ namespace Server.Items
 				|| typeof( BaseTrinket ).IsAssignableFrom( t );
 		}
 
+		// Appearances that must never be offered as a transmogrify result. The demon
+		// wings are a cloak art that reads as a creature part, and the laser swords
+		// are technology weapons; both clash with the shard's normal equipment looks.
+		// Filtering by art also covers the level/gift classes that reuse these shapes.
+		private static bool IsExcludedAppearance( int itemID )
+		{
+			switch ( itemID )
+			{
+				case 0x2FC5: // demon wings
+				case 0x317B: // demon wings (flipped)
+				case 0x3FBA: // laser sword
+				case 0x2CEB: // double laser sword
+					return true;
+			}
+
+			return false;
+		}
+
 		private static bool IsWearable( Layer layer )
 		{
 			switch ( layer )
@@ -457,12 +480,27 @@ namespace Server.Items
 			if ( item == null )
 				return "";
 
-			string art = TileData.ItemTable[item.ItemID & TileData.MaxItemValue].Name;
+			string art = BaseName( item.ItemID );
+
+			if ( !string.IsNullOrEmpty( art ) )
+				return art;
+
+			return Prettify( item.GetType().Name );
+		}
+
+		// The same name for an art alone, which is what the picker needs when it
+		// shows the recorded original: that art no longer has to be the item's own.
+		public static string BaseName( int itemID )
+		{
+			if ( itemID <= 0 )
+				return "";
+
+			string art = TileData.ItemTable[itemID & TileData.MaxItemValue].Name;
 
 			if ( !string.IsNullOrEmpty( art ) )
 				return TitleCase( art.Trim() );
 
-			return Prettify( item.GetType().Name );
+			return "";
 		}
 
 		// "leather gorget" -> "Leather Gorget"

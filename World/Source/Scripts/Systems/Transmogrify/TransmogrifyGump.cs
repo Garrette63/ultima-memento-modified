@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using Server;
 using Server.Gumps;
 using Server.Network;
@@ -16,9 +17,14 @@ namespace Server.Items
 
 		private const int ButtonSelect = 100;   // 100 + option index
 		private const int ButtonApply = 950;
+		private const int ButtonRename = 904;   // sends the Rename line into CURRENT
 		private const int ButtonRevert = 903;
 		private const int ButtonGear = 902;
 		private const int ButtonTier = 901;     // Loot Tier switch, left of Cancel
+		private const int EntryRename = 1000;   // the command line below the two panes
+
+		// Same ceiling the engraving/renaming tools use for an object's name.
+		private const int NameMaxLength = 64;
 
 		// ---- anchoring ---------------------------------------------------------
 		// The picker always opens at the same place so it pairs predictably with the
@@ -38,6 +44,9 @@ namespace Server.Items
 		private readonly int m_Page;
 		private readonly bool m_ShowGear;  // false: naked doll showing only the target
 		private readonly int m_GoldCost;   // gypsy's fee, taken on Apply; 0 = free
+		private readonly string m_Name;    // name shown in CURRENT; set by the Rename button
+		private readonly string m_RenameText; // pending text in the Rename line
+		private readonly string m_StartName; // visible name when the picker first opened
 		private readonly TransmogrifyPreview m_Preview;
 
 		public TransmogrifyGump( Mobile from, Item item ) : this( from, item, null, -1, 0, false, 0 )
@@ -56,11 +65,23 @@ namespace Server.Items
 		{
 		}
 
-		public TransmogrifyGump( Mobile from, Item item, Item scroll, int selected, int page, bool showGear, int goldCost ) : this( from, item, scroll, selected, page, showGear, goldCost, false )
+		public TransmogrifyGump( Mobile from, Item item, Item scroll, int selected, int page, bool showGear, int goldCost ) : this( from, item, scroll, selected, page, showGear, goldCost, false, null )
 		{
 		}
 
-		public TransmogrifyGump( Mobile from, Item item, Item scroll, int selected, int page, bool showGear, int goldCost, bool revert ) : base( AnchorRight - GumpWidth, AnchorTop )
+		public TransmogrifyGump( Mobile from, Item item, Item scroll, int selected, int page, bool showGear, int goldCost, bool revert ) : this( from, item, scroll, selected, page, showGear, goldCost, revert, null, null )
+		{
+		}
+
+		public TransmogrifyGump( Mobile from, Item item, Item scroll, int selected, int page, bool showGear, int goldCost, bool revert, string name ) : this( from, item, scroll, selected, page, showGear, goldCost, revert, name, null, null )
+		{
+		}
+
+		public TransmogrifyGump( Mobile from, Item item, Item scroll, int selected, int page, bool showGear, int goldCost, bool revert, string name, string startName ) : this( from, item, scroll, selected, page, showGear, goldCost, revert, name, startName, null )
+		{
+		}
+
+		public TransmogrifyGump( Mobile from, Item item, Item scroll, int selected, int page, bool showGear, int goldCost, bool revert, string name, string startName, string renameText ) : base( AnchorRight - GumpWidth, AnchorTop )
 		{
 			m_Item = item;
 			m_Scroll = scroll;
@@ -71,14 +92,26 @@ namespace Server.Items
 			m_Revert = revert;
 			m_Generation = NextGeneration( from );
 
+			// m_Name is what CURRENT shows (initially the item's visible name) and is
+			// changed only by the Rename button. m_StartName is the value the picker
+			// opened with, so Apply can tell an untouched CURRENT from a renamed one.
+			// m_RenameText is the not-yet-sent text in the Rename line.
+			m_Name = name ?? ItemLabel( item );
+			m_StartName = startName ?? m_Name;
+			m_RenameText = renameText ?? "";
+
 			List<TransmogrifyOption> options = TransmogrifyCatalog.OptionsFor( item );
 
-			// The recorded pre-transmog art, or the item's current art when nothing has
-			// been logged yet. Both Revert and the ORIGINAL pane use this.
+			// The recorded pre-transmog art and name, or the item's current ones when
+			// nothing has been logged yet. Both Revert and the ORIGINAL pane use these.
 			int originalArt;
+			string originalName;
 
 			if ( !TransmogrifyRegistry.TryGetOriginal( item, out originalArt ) )
 				originalArt = item.ItemID;
+
+			if ( !TransmogrifyRegistry.TryGetOriginalName( item, out originalName ) || string.IsNullOrEmpty( originalName ) )
+				originalName = ItemLabel( item );
 
 			// ---- the paperdoll model: the player's own body and outfit with this slot
 			// swapped. The mobile is announced once (Present); the window is only asked
@@ -145,15 +178,12 @@ namespace Server.Items
 			// shape" and never as a differently coloured one.
 			int shownArt = m_Revert ? originalArt : item.ItemID;
 			int shownHue = item.Hue;
-			string shownName = ItemLabel( item );
+			string shownName = m_Revert ? originalName : m_Name;
 			bool picking = false;
 
 			if ( !m_Revert && m_Selected >= 0 && m_Selected < options.Count )
 			{
-				TransmogrifyOption sel = options[m_Selected];
-
-				shownArt = sel.ItemID;
-				shownName = sel.Name;
+				shownArt = options[m_Selected].ItemID;
 				picking = true;
 			}
 
@@ -161,27 +191,42 @@ namespace Server.Items
 			// screen while the option pages are flipped.
 			AddPage( 0 );
 
-			AddBackground( 0, 0, GumpWidth, GumpHeight, 0x1453 );
+			// One opaque mid-tone stone box fills the whole window: the same 0x53
+			// status-board background, a middle value between the black panels and
+			// the tan. The black content panels are drawn after it.
+			AddBackground( 0, 0, GumpWidth, GumpHeight, 0x53 );
 
 			AddImageTiled( 12, 12, 536, 22, 0xA40 );
-			AddAlphaRegion( 12, 12, 536, 22 );
 			AddHtml( 20, 14, 520, 20, Text( "#FFFF66", "<B>Transmogrify Equipment</B>" ), false, false );
 
 			// ---- header: the item as it truly is on the left, the choice on the right
 
-			// left - original appearance and the item's actual name
+			// left - original appearance and the name it had then
 			AddImageTiled( 16, 44, 256, 120, 0xA40 );
-			AddAlphaRegion( 16, 44, 256, 120 );
-			AddHtml( 20, 48, 248, 18, Text( "#9FB0BD", "<CENTER>ORIGINAL</CENTER>" ), false, false );
+			AddHtml( 20, 48, 248, 18, Text( "#FFFFFF", "<CENTER>ORIGINAL</CENTER>" ), false, false );
 			AddItem( 122, 70, originalArt, shownHue );
-			AddHtml( 20, 118, 248, 44, Text( "#FFFFFF", "<CENTER>" + Safe( ItemLabel( item ) ) + "</CENTER>" ), false, false );
+			AddHtml( 20, 118, 248, 44, Text( "#FFFFFF", "<CENTER>" + Safe( originalName ) + "</CENTER>" ), false, false );
 
-			// right - what is being considered (or the item as it stands right now)
+			// right - what is being considered (or the item as it stands right now).
+			// CURRENT is a centered static string: the Rename row below is the input.
 			AddImageTiled( 288, 44, 256, 120, 0xA40 );
-			AddAlphaRegion( 288, 44, 256, 120 );
-			AddHtml( 292, 48, 248, 18, Text( ( picking || m_Revert ) ? "#FFFF66" : "#9FB0BD", "<CENTER>" + ( m_Revert ? "REVERT" : "CURRENT" ) + "</CENTER>" ), false, false );
+			AddHtml( 292, 48, 248, 18, Text( ( picking || m_Revert ) ? "#FFFF66" : "#FFFFFF", "<CENTER>" + ( m_Revert ? "REVERT" : "CURRENT" ) + "</CENTER>" ), false, false );
 			AddItem( 394, 70, shownArt, shownHue );
 			AddHtml( 292, 118, 248, 44, Text( ( picking || m_Revert ) ? "#FFFF66" : "#FFFFFF", "<CENTER>" + Safe( shownName ) + "</CENTER>" ), false, false );
+
+			// ---- below the panes: the Rename command line. Its button copies the
+			// typed text into CURRENT; Revert restores the stored name, so it has no
+			// rename row.
+			if ( !m_Revert )
+			{
+				AddHtml( 24, 169, 52, 20, Text( "#FFFFFF", "Rename" ), false, false );
+
+				// Same solid black content panel as the ORIGINAL/CURRENT windows.
+				AddImageTiled( 80, 167, 340, 22, 0xA40 );
+				AddTextEntry( 80, 167, 340, 22, 0x801, EntryRename, m_RenameText, NameMaxLength );
+				AddButton( 426, 167, 0xFA5, 0xFA7, ButtonRename, GumpButtonType.Reply, 0 );
+				AddHtml( 460, 169, 40, 20, Text( "#FFFFFF", "Set" ), false, false );
+			}
 
 			string slot;
 
@@ -192,20 +237,18 @@ namespace Server.Items
 			else
 				slot = m_Item.EquipLayerName( m_Item.Layer );
 
-			string count = options.Count + " appearance" + ( options.Count == 1 ? "" : "s" );
-
 			// header row: slot on the left, two actions hard right. Both labels are
 			// right-aligned in a box that ends 6px before its arrow, so the gap is the
 			// same whatever the text length ("Gear off" vs "Revert").
-			AddHtml( 24, 200, 290, 20, Text( "#B0C4DE", "slot: " + Safe( slot ) + "  \u2013  " + count ), false, false );
+			AddHtml( 24, 200, 290, 20, Text( "#FFFFFF", "Slot: " + Safe( slot ) ), false, false );
 
 			// right-hand labels are measured back from their arrow: Next sits 6px short of
 			// its arrow (it reads best tight), Gear and Revert 10px; the left-hand labels
 			// (Back/Cancel/Apply) keep the +30 reference offset used everywhere else.
-			AddHtml( 316, 200, 70, 20, Text( m_ShowGear ? "#FFFF66" : "#B0C4DE", "<DIV ALIGN=RIGHT>Gear Toggle</DIV>" ), false, false );
+			AddHtml( 316, 200, 70, 20, Text( m_ShowGear ? "#FFFF66" : "#FFFFFF", "<DIV ALIGN=RIGHT>Gear Toggle</DIV>" ), false, false );
 			AddButton( 396, 200, 0xFA5, 0xFA7, ButtonGear, GumpButtonType.Reply, 0 );
 
-			AddHtml( 406, 200, 74, 20, Text( "#B0C4DE", "<DIV ALIGN=RIGHT>Revert</DIV>" ), false, false );
+			AddHtml( 406, 200, 74, 20, Text( "#FFFFFF", "<DIV ALIGN=RIGHT>Revert</DIV>" ), false, false );
 			AddButton( 490, 200, 0xFA5, 0xFA7, ButtonRevert, GumpButtonType.Reply, 0 );
 
 			// ---- the choices. A client always opens a gump on page 1, so the page the
@@ -242,7 +285,6 @@ namespace Server.Items
 					{
 						// highlight the option currently shown at the top and on the doll
 						AddImageTiled( x - 8, y - 8, 216, 62, 0xA40 );
-						AddAlphaRegion( x - 8, y - 8, 216, 62 );
 					}
 
 					AddItem( x, y, opt.ItemID, shownHue );
@@ -266,7 +308,7 @@ namespace Server.Items
 					// inside its box, so this is what actually lands "Next" next to the arrow
 					AddHtml( 463, 526, 45, 20, Text( "#FFFFFF", "<DIV ALIGN=RIGHT>Next</DIV>" ), false, false );
 
-					AddHtml( 210, 526, 140, 20, Text( "#B0C4DE", "<CENTER>" + ( p + 1 ) + " / " + pages + "</CENTER>" ), false, false );
+					AddHtml( 210, 526, 140, 20, Text( "#FFFFFF", "<CENTER>" + ( p + 1 ) + " / " + pages + "</CENTER>" ), false, false );
 				}
 			}
 
@@ -282,16 +324,16 @@ namespace Server.Items
 			bool tierExempt = m_Item is ILootTierExempt;
 			bool tierHidden = !tierExempt && TransmogrifyRegistry.IsTierHidden( m_Item );
 			string tierLabel = tierExempt ? "Loot Tier: N/A" : ( tierHidden ? "Loot Tier: Off" : "Loot Tier: On" );
-			string tierHue = tierExempt ? "#9FB0BD" : ( tierHidden ? "#FFFF66" : "#B0C4DE" );
+			string tierHue = tierExempt ? "#FFFFFF" : ( tierHidden ? "#FFFF66" : "#FFFFFF" );
 
 			AddButton( 20, 562, 0xFA5, 0xFA7, ButtonTier, GumpButtonType.Reply, 0 );
-			AddHtml( 44, 564, 146, 20, Text( tierHue, tierLabel ), false, false );
+			AddHtml( 50, 564, 138, 20, Text( tierHue, tierLabel ), false, false );
 
 			AddButton( 194, 562, 0xFB1, 0xFB2, 0, GumpButtonType.Reply, 0 );
 			AddHtml( 224, 564, 60, 20, Text( "#FFFFFF", "Cancel" ), false, false );
 
 			AddButton( 285, 562, 0xFA5, 0xFA7, ButtonApply, GumpButtonType.Reply, 0 );
-			AddHtml( 315, 564, 160, 20, Text( ( picking || m_Revert ) ? "#FFFF66" : "#B0C4DE", m_Revert ? "Apply Revert" : ( m_GoldCost > 0 ? "Apply (" + m_GoldCost + " gp)" : "Apply" ) ), false, false );
+			AddHtml( 315, 564, 160, 20, Text( ( picking || m_Revert ) ? "#FFFF66" : "#FFFFFF", m_Revert ? "Apply Revert" : ( m_GoldCost > 0 ? "Apply (" + m_GoldCost + " gp)" : "Apply" ) ), false, false );
 		}
 
 		private static string Text( string colour, string html )
@@ -313,18 +355,62 @@ namespace Server.Items
 			return TransmogrifyCatalog.BaseName( item );
 		}
 
-		// Keep stray markup out of the html blocks.
+		// The pending text in the Rename line, or the value this draw was built with
+		// when the entry is absent (Revert has no rename row).
+		private string ReadRename( RelayInfo info )
+		{
+			if ( info != null )
+			{
+				TextRelay relay = info.GetTextEntry( EntryRename );
+
+				if ( relay != null )
+					return relay.Text ?? "";
+			}
+
+			return m_RenameText ?? "";
+		}
+
+		// A typed name is stored on the item and shown in its tooltip, so it has to
+		// stay plain: no control characters, and the same < > # guard the engraving
+		// tool uses (the client reads # as a cliloc reference in property text).
+		private static string SanitizeName( string text )
+		{
+			if ( string.IsNullOrEmpty( text ) )
+				return "";
+
+			StringBuilder builder = new StringBuilder( text.Length );
+
+			for ( int i = 0; i < text.Length; i++ )
+			{
+				char c = text[i];
+
+				if ( char.IsControl( c ) )
+					continue;
+
+				builder.Append( c );
+			}
+
+			string result = Utility.FixHtml( builder.ToString() ).Trim();
+
+			if ( result.Length > NameMaxLength )
+				result = result.Substring( 0, NameMaxLength ).Trim();
+
+			return result;
+		}
+
+		// Keep stray markup out of the html blocks. & is escaped rather than
+		// dropped, because names may legitimately contain it ("Sword & Shield").
 		private static string Safe( string s )
 		{
 			if ( string.IsNullOrEmpty( s ) )
 				return "";
 
-			return s.Replace( "<", "" ).Replace( ">", "" ).Replace( "&", "" );
+			return s.Replace( "&", "&amp;" ).Replace( "<", "(" ).Replace( ">", ")" );
 		}
 
-		private void Reopen( Mobile from, int selected, int page, bool showGear, bool revert )
+		private void Reopen( Mobile from, int selected, int page, bool showGear, bool revert, string name, string renameText )
 		{
-			from.SendGump( new TransmogrifyGump( from, m_Item, m_Scroll, selected, page, showGear, m_GoldCost, revert ) );
+			from.SendGump( new TransmogrifyGump( from, m_Item, m_Scroll, selected, page, showGear, m_GoldCost, revert, name, m_StartName, renameText ) );
 		}
 
 		// The paperdoll request goes out AFTER the gump packet. Sent before it, some
@@ -436,6 +522,25 @@ namespace Server.Items
 
 			List<TransmogrifyOption> options = TransmogrifyCatalog.OptionsFor( m_Item );
 
+			// CURRENT is only changed by the Rename button. The Rename line itself is
+			// carried through redraws so unsent text survives a page/gear/tier click;
+			// a Revert view has no line, and ReadRename falls back to this draw's value.
+			string name = m_Name ?? "";
+			string rename = ReadRename( info );
+
+			if ( button == ButtonRename )
+			{
+				// The Rename line is a command: its (sanitized) text becomes the name
+				// shown in CURRENT and the line is cleared for the next rename. Blank
+				// input clears the shown name, which Apply turns into no custom name.
+				if ( !m_Revert )
+					Reopen( from, m_Selected, m_Page, m_ShowGear, false, SanitizeName( rename ), "" );
+				else
+					Reopen( from, m_Selected, m_Page, m_ShowGear, true, name, rename );
+
+				return;
+			}
+
 			if ( button == ButtonTier )
 			{
 				// Per-item opt-out from the loot tier display. Free and reversible, it
@@ -444,7 +549,7 @@ namespace Server.Items
 				if ( m_Item is ILootTierExempt )
 				{
 					from.SendMessage( "That item is already outside the loot tier system." );
-					Reopen( from, m_Selected, m_Page, m_ShowGear, m_Revert );
+					Reopen( from, m_Selected, m_Page, m_ShowGear, m_Revert, name, rename );
 					return;
 				}
 
@@ -461,7 +566,7 @@ namespace Server.Items
 					? "Loot tiers are now hidden on that item."
 					: "Loot tiers are shown on that item again." );
 
-				Reopen( from, m_Selected, m_Page, m_ShowGear, m_Revert );
+				Reopen( from, m_Selected, m_Page, m_ShowGear, m_Revert, name, rename );
 				return;
 			}
 
@@ -469,7 +574,7 @@ namespace Server.Items
 			{
 				// flips the rest of the outfit on the doll; the paperdoll window is left
 				// alone and simply re-dressed through RemoveItem/EquipUpdate
-				Reopen( from, m_Selected, m_Page, !m_ShowGear, m_Revert );
+				Reopen( from, m_Selected, m_Page, !m_ShowGear, m_Revert, name, rename );
 				return;
 			}
 
@@ -485,12 +590,12 @@ namespace Server.Items
 					// now as the original and keep that baseline from here on.
 					TransmogrifyRegistry.EnsureOriginal( m_Item );
 
-					from.SendMessage( "No earlier appearance was on record; the current one has been saved as the original." );
+					from.SendMessage( "No earlier appearance or name was on record; the current ones have been saved as the original." );
 				}
 
-				Reopen( from, -1, m_Page, m_ShowGear, true );
+				Reopen( from, -1, m_Page, m_ShowGear, true, name, rename );
 
-				from.SendMessage( "The original appearance is shown. Press Apply to keep it." );
+				from.SendMessage( "The original appearance and name are shown. Press Apply to keep them." );
 				return;
 			}
 
@@ -500,14 +605,18 @@ namespace Server.Items
 				{
 					// Reverting is an undo, not a new look: it is free and does not
 					// spend the tool. The record is kept, so a later transmog still
-					// reverts to the same original.
+					// reverts to the same original art and name.
 					int originalArt;
 					bool recorded = TransmogrifyRegistry.TryGetOriginal( m_Item, out originalArt );
 
 					if ( !recorded )
 						originalArt = TransmogrifyRegistry.EnsureOriginal( m_Item );
 
-					bool changed = m_Item.ItemID != originalArt;
+					string originalName;
+					bool named = TransmogrifyRegistry.TryGetOriginalName( m_Item, out originalName );
+
+					bool changed = m_Item.ItemID != originalArt
+						|| ( named && !string.Equals( ItemLabel( m_Item ), originalName ?? "", StringComparison.Ordinal ) );
 
 					if ( !TransmogrifyRegistry.Revert( m_Item ) )
 					{
@@ -517,24 +626,29 @@ namespace Server.Items
 						if ( originalArt <= 0 )
 						{
 							from.SendMessage( "That item has no recorded original appearance." );
-							Reopen( from, -1, m_Page, m_ShowGear, true );
+							Reopen( from, -1, m_Page, m_ShowGear, true, name, rename );
 							return;
 						}
 
 						TransmogrifyTool.SetAppearance( m_Item, originalArt );
 					}
 
+					// The restored name (if any) is part of the tooltip, so re-send it.
+					VendorValue.RefreshTooltip( from, m_Item );
+
 					from.SendSound( 0x57 );
 					DismissPreview( from );
 
-					from.SendMessage( changed ? "The item's original appearance has been restored." : "The item already has its original appearance." );
+					from.SendMessage( changed
+						? "The item's original appearance and name have been restored."
+						: "The item already has its original appearance and name." );
 					return;
 				}
 
 				if ( m_Selected < 0 || m_Selected >= options.Count )
 				{
 					from.SendMessage( "Choose an appearance first." );
-					Reopen( from, m_Selected, m_Page, m_ShowGear, m_Revert );
+					Reopen( from, m_Selected, m_Page, m_ShowGear, m_Revert, name, rename );
 					return;
 				}
 
@@ -549,7 +663,7 @@ namespace Server.Items
 					if ( pack == null || pack.GetAmount( typeof( Gold ) ) < m_GoldCost )
 					{
 						from.SendMessage( "You cannot afford the spirits' price of {0} gold.", m_GoldCost );
-						Reopen( from, m_Selected, m_Page, m_ShowGear, m_Revert );
+						Reopen( from, m_Selected, m_Page, m_ShowGear, m_Revert, name, rename );
 						return;
 					}
 
@@ -557,14 +671,28 @@ namespace Server.Items
 					from.SendMessage( "You pay {0} gold.", m_GoldCost );
 				}
 
-				// Record what the item looks like now, before it changes, so Revert can
-				// put it back (first transmog only - later ones keep the same original).
+				// Record what the item looks like and is called right now, before it
+				// changes, so Revert can put both back (first transmog only - later
+				// ones keep the same original).
 				TransmogrifyRegistry.Remember( m_Item );
 
 				// Only the appearance changes; the item keeps its own properties,
 				// hue and slot. GraphicID follows when it simply mirrored ItemID,
 				// and a weapon takes the hit/miss sounds of the shape it now wears.
 				TransmogrifyTool.SetAppearance( m_Item, pick );
+
+				// Only a name the player actually set through Rename is written; an
+				// untouched CURRENT keeps a long or implicit name exactly as it was.
+				// Blank clears any custom name, and a class-default name stays implicit.
+				if ( !string.Equals( name, m_StartName, StringComparison.Ordinal ) )
+				{
+					string newName = SanitizeName( name );
+
+					m_Item.Name = ( newName.Length == 0 || newName == m_Item.DefaultName ) ? null : newName;
+
+					// Name is part of the tooltip; re-send it so the change shows at once.
+					VendorValue.RefreshTooltip( from, m_Item );
+				}
 
 				from.SendSound( 0x57 );
 
@@ -583,7 +711,7 @@ namespace Server.Items
 			{
 				// Select + preview only; Apply commits and spends the scroll. The rebuild
 				// re-dresses the paperdoll through EquipUpdate, so the window is untouched.
-				Reopen( from, index, index / PerPage, m_ShowGear, false );
+				Reopen( from, index, index / PerPage, m_ShowGear, false, name, rename );
 			}
 		}
 
