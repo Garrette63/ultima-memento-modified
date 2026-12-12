@@ -667,6 +667,7 @@ namespace Server.Misc
 				henchman.Hunger = henchman.Hunger + dropped.Amount;
 				if ( henchman is HenchmanMonster ){ henchman.Say("I could use these bandages. I have " + henchman.Hunger.ToString() + " of them now."); }
 				else { henchman.Say("Ahhh...bandages can be of great use. I have " + henchman.Hunger.ToString() + " of them now."); }
+				StampDeed( henchman );
 				dropped.Delete();
 			}
 			else if ( dropped is LesserCurePotion || dropped is CurePotion || dropped is GreaterCurePotion )
@@ -782,6 +783,7 @@ namespace Server.Misc
 						else { henchman.Fame = henchman.Fame + nGold; }
 						int nTime = (int)(henchman.Fame/5);
 						from.SendMessage("" + henchman.Name + " will probably adventure with you for another " + nTime.ToString() + " minutes.");
+						StampDeed( henchman );
 						dropped.Delete();
 					}
 				}
@@ -1706,6 +1708,24 @@ namespace Server.Misc
 			}
 
 			return null;
+		}
+
+		// Payment and bandage gifts only change the live Fame/Hunger, and the
+		// deed is what the next summon reads, so a top-up used to be lost the
+		// moment the shard restarted: the clean-up deletes the henchman without
+		// writing the deed. Stamp both values whenever the henchman is paid or
+		// handed bandages, so what was given is durable without waiting for a
+		// dismissal/death.
+		public static void StampDeed( Mobile henchman )
+		{
+			HenchmanItem deed = FindDeed( henchman );
+
+			if ( deed == null || deed.Deleted )
+				return;
+
+			deed.HenchTimer = henchman.Fame;
+			deed.HenchBandages = henchman.Hunger;
+			deed.InvalidateProperties();
 		}
 
 		public static void CaptureGear( HenchmanItem deed, Mobile henchman )
