@@ -2968,6 +2968,20 @@ namespace Server.Mobiles
 			return base.IsHarmfulCriminal( target );
 		}
 
+		// The other half of BaseCreature.IsFriendlyAggressor: a follower of this
+		// player must never be recorded as an aggressor of its own owner (or the
+		// other way round). Both AggressorInfo entries are written by this one
+		// call, and the owner's Aggressed list is what BaseAI.DoOrderGuard reads.
+		public override void AggressiveAction( Mobile aggressor, bool criminal )
+		{
+			BaseCreature follower = aggressor as BaseCreature;
+
+			if ( follower != null && follower.GetMaster() == this )
+				return;
+
+			base.AggressiveAction( aggressor, criminal );
+		}
+
 		public bool AntiMacroCheck( Skill skill, object obj )
 		{
 			if ( obj == null || m_AntiMacroTable == null || this.AccessLevel != AccessLevel.Player )

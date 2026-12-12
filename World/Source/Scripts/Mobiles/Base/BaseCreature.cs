@@ -7109,8 +7109,35 @@ namespace Server.Mobiles
 
 		#endregion
 
+		// True when aggressor is this creature's owner or a fellow follower of
+		// the same owner (pets, summons and henchmen alike). Aggression between
+		// those must never be recorded: the victim's Aggressors list is what
+		// makes a henchman show grey to its owner, and the attacker's Aggressed
+		// list is what BaseAI.DoOrderGuard reads, so an accidental hit used to
+		// turn the other henchman on him.
+		private bool IsFriendlyAggressor( Mobile aggressor )
+		{
+			if ( aggressor == null || aggressor == this )
+				return false;
+
+			if ( aggressor == ControlMaster || aggressor == SummonMaster )
+				return true;
+
+			BaseCreature other = aggressor as BaseCreature;
+
+			if ( other == null )
+				return false;
+
+			Mobile master = GetMaster();
+
+			return ( master != null && master == other.GetMaster() );
+		}
+
 		public override void AggressiveAction( Mobile aggressor, bool criminal )
 		{
+			if ( IsFriendlyAggressor( aggressor ) )
+				return;
+
 			base.AggressiveAction( aggressor, criminal );
 
 			if ( this.ControlMaster != null )
