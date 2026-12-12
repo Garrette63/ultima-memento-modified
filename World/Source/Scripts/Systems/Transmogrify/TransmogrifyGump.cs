@@ -38,7 +38,7 @@ namespace Server.Items
 		private const int AnchorTop = 40;
 
 		private readonly Item m_Item;
-		private readonly Item m_Scroll;   // one-shot scroll: spent only when a new appearance is Applied
+		private readonly Item m_Scroll;   // one-shot scroll: spent when an appearance OR a rename is Applied
 		private readonly int m_Selected;  // -1 when nothing has been picked yet
 		private readonly bool m_Revert;   // original art staged; Apply commits it
 		private readonly int m_Page;
@@ -187,6 +187,11 @@ namespace Server.Items
 				picking = true;
 			}
 
+			// A name set through the Rename row is a change on its own: Apply can
+			// commit it even when the appearance is left exactly as it is, so the
+			// Apply label is picked out for a staged rename too.
+			bool renamed = !string.Equals( m_Name, m_StartName, StringComparison.Ordinal );
+
 			// ---- page 0: frame, title, the item shown and the slot line. These stay on
 			// screen while the option pages are flipped.
 			AddPage( 0 );
@@ -333,7 +338,7 @@ namespace Server.Items
 			AddHtml( 224, 564, 60, 20, Text( "#FFFFFF", "Cancel" ), false, false );
 
 			AddButton( 285, 562, 0xFA5, 0xFA7, ButtonApply, GumpButtonType.Reply, 0 );
-			AddHtml( 315, 564, 160, 20, Text( ( picking || m_Revert ) ? "#FFFF66" : "#FFFFFF", m_Revert ? "Apply Revert" : ( m_GoldCost > 0 ? "Apply (" + m_GoldCost + " gp)" : "Apply" ) ), false, false );
+			AddHtml( 315, 564, 160, 20, Text( ( picking || m_Revert || renamed ) ? "#FFFF66" : "#FFFFFF", m_Revert ? "Apply Revert" : ( m_GoldCost > 0 ? "Apply (" + m_GoldCost + " gp)" : "Apply" ) ), false, false );
 		}
 
 		private static string Text( string colour, string html )
@@ -659,14 +664,20 @@ namespace Server.Items
 					return;
 				}
 
-				if ( m_Selected < 0 || m_Selected >= options.Count )
+				// Apply commits a rename on its own: the appearance does not have
+				// to change for the name set through the Rename row to be taken.
+				// With neither staged there is nothing to do, so the picker reopens.
+				bool appearancePicked = m_Selected >= 0 && m_Selected < options.Count;
+				bool nameChanged = !string.Equals( name, m_StartName, StringComparison.Ordinal );
+
+				if ( !appearancePicked && !nameChanged )
 				{
-					from.SendMessage( "Choose an appearance first." );
+					from.SendMessage( "Choose an appearance or enter a new name first." );
 					Reopen( from, m_Selected, m_Page, m_ShowGear, m_Revert, name, rename );
 					return;
 				}
 
-				TransmogrifyOption pick = options[m_Selected];
+				TransmogrifyOption pick = appearancePicked ? options[m_Selected] : null;
 
 				// The gypsy's fee is taken here, with the change - not when the picker
 				// opens - so changing your mind never costs anything.
@@ -693,12 +704,14 @@ namespace Server.Items
 				// Only the appearance changes; the item keeps its own properties,
 				// hue and slot. GraphicID follows when it simply mirrored ItemID,
 				// and a weapon takes the hit/miss sounds of the shape it now wears.
-				TransmogrifyTool.SetAppearance( m_Item, pick );
+				// A rename on its own leaves the art and voice exactly as they are.
+				if ( pick != null )
+					TransmogrifyTool.SetAppearance( m_Item, pick );
 
 				// Only a name the player actually set through Rename is written; an
 				// untouched CURRENT keeps a long or implicit name exactly as it was.
 				// Blank clears any custom name, and a class-default name stays implicit.
-				if ( !string.Equals( name, m_StartName, StringComparison.Ordinal ) )
+				if ( nameChanged )
 				{
 					string newName = SanitizeName( name );
 
@@ -732,7 +745,9 @@ namespace Server.Items
 				if ( m_Scroll != null && !m_Scroll.Deleted )
 					m_Scroll.Delete();
 
-				from.SendMessage( "The appearance has been changed to " + pick.Name + "." );
+				from.SendMessage( pick != null
+					? "The appearance has been changed to " + pick.Name + "."
+					: "The item's name has been changed." );
 				return;
 			}
 

@@ -6,8 +6,9 @@ namespace Server.Items
 {
 	// Shared behaviour for anything that opens the transmogrify picker - the GM test
 	// scroll and the Paragon-dropped gem. Both are single use: TransmogrifyGump
-	// spends the tool when an appearance is applied, not when the target is chosen,
-	// so a bad target, or closing the picker, costs nothing.
+	// spends the tool when a change is applied - a new appearance or a rename on
+	// its own - not when the target is chosen, so a bad target, or closing the
+	// picker, costs nothing.
 	public abstract class TransmogrifyTool : Item
 	{
 		public TransmogrifyTool( int itemID ) : base( itemID )
