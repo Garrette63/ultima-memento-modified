@@ -494,7 +494,7 @@ namespace Server.Misc
 			if ( m.Fame < 0 )
 			{
 				m.Fame = 0;
-				ClockOut( m );
+				ClockOut( bc );
 				return;
 			}
 
@@ -506,7 +506,7 @@ namespace Server.Misc
 
 		// Paid time is exhausted: put the gear back on the deed, clear its
 		// serial and let the henchman leave. Lifted from the old OnMoving.
-		private static void ClockOut( Mobile from )
+		private static void ClockOut( BaseCreature from )
 		{
 			// The henchman stays around for two seconds so the client can hear
 			// the departure line; do not let another tick clock it out twice.
