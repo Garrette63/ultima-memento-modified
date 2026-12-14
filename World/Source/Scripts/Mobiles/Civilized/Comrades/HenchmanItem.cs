@@ -362,6 +362,7 @@ namespace Server.Items
 
 				friend.NameColor();
 				this.HenchSerial = friend.Serial;
+				HenchmanFunctions.EnsureHenchClock();
 				friend.MoveToWorld( loc, map );
 				this.LootType = LootType.Blessed;
 				this.Visible = false;

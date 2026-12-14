@@ -394,99 +394,204 @@ namespace Server.Misc
 			return false;
 		}
 
-		public static bool OnMoving( Mobile m, Point3D oldLocation, Mobile from, DateTime m_NextMorale )
+		// ------------------------------------------------------------------
+		// Paid-time clock
+		// ------------------------------------------------------------------
+		// Time used to drain from OnMovement, so it only moved when another
+		// mobile happened to walk near the henchman. It now runs on one
+		// wall-clock timer: every tick each live henchman pays for a minute
+		// (5 Fame). NextMorale is the time the next minute is due, so a tick
+		// that arrives late still settles the correct number of minutes.
+		private static Timer m_HenchClock;
+		private static readonly TimeSpan m_HenchTick = TimeSpan.FromSeconds( 60.0 );
+
+		public static void EnsureHenchClock()
 		{
-			bool GoAway = false;
-			bool monster = false;
+			if ( m_HenchClock != null )
+				return;
 
-			if ( DateTime.Now >= m_NextMorale && from.InRange( m, 20 ) )
+			m_HenchClock = Timer.DelayCall( m_HenchTick, m_HenchTick, new TimerCallback( OnHenchTick ) );
+		}
+
+		private static void OnHenchTick()
+		{
+			foreach ( Mobile m in World.Mobiles.Values )
+				DecayHenchTime( m );
+		}
+
+		private static DateTime GetNextMorale( Mobile m )
+		{
+			if ( m is HenchmanFighter ){ return ((HenchmanFighter)m).NextMorale; }
+			if ( m is HenchmanArcher ){ return ((HenchmanArcher)m).NextMorale; }
+			if ( m is HenchmanWizard ){ return ((HenchmanWizard)m).NextMorale; }
+			if ( m is HenchmanMonster ){ return ((HenchmanMonster)m).NextMorale; }
+
+			return DateTime.MinValue;
+		}
+
+		private static void SetNextMorale( Mobile m, DateTime value )
+		{
+			if ( m is HenchmanFighter ){ ((HenchmanFighter)m).NextMorale = value; }
+			else if ( m is HenchmanArcher ){ ((HenchmanArcher)m).NextMorale = value; }
+			else if ( m is HenchmanWizard ){ ((HenchmanWizard)m).NextMorale = value; }
+			else if ( m is HenchmanMonster ){ ((HenchmanMonster)m).NextMorale = value; }
+		}
+
+		private static void DecayHenchTime( Mobile m )
+		{
+			if ( !IsHiredHenchman( m ) )
+				return;
+
+			BaseCreature bc = m as BaseCreature;
+
+			if ( bc == null || bc.Deleted || !bc.Alive || !bc.Controlled )
+				return;
+
+			Mobile owner = bc.ControlMaster;
+
+			if ( owner == null || owner.Deleted )
+				return;
+
+			DateTime next = GetNextMorale( m );
+
+			// A henchman created before this clock existed (or one whose
+			// constructor missed the seed) starts a fresh minute rather than
+			// settling the years since DateTime.MinValue.
+			if ( next == DateTime.MinValue )
 			{
-				HenchmanFunctions.BandageMySelf( from );
-				if ( HenchmanFunctions.IsInRestRegion( from ) == true ){} else
-				{
-					from.Fame = from.Fame - 5;
-					if ( from.Fame < 0 )
-					{
-						from.Fame = 0;
-						// Save the gear before the deed is cleared below and the
-						// henchman deletes itself.
-						StashGear( from );
-						ArrayList targets = new ArrayList();
-						foreach ( Item item in World.Items.Values )
-						if ( item is HenchmanItem )
-						{
-							HenchmanItem henchItem = (HenchmanItem)item;
-							if ( henchItem.HenchSerial == from.Serial )
-							{
-								targets.Add( item );
-							}
-						}
-						for ( int i = 0; i < targets.Count; ++i )
-						{
-							Item item = ( Item )targets[ i ];
-							HenchmanItem henchThing = (HenchmanItem)item;
-							henchThing.HenchTimer = from.Fame;
-							henchThing.HenchBandages = from.Hunger;
-							henchThing.LootType = LootType.Blessed;
-							henchThing.HenchSerial = 0;
-
-							if ( item is HenchmanArcherItem ){ henchThing.Name = "archer henchman"; }
-							else if ( item is HenchmanFighterItem ){ henchThing.Name = "fighter henchman"; }
-							else if ( item is HenchmanMonsterItem ){ henchThing.Name = "creature henchman"; monster = true; }
-							else { henchThing.Name = "wizard henchman"; }
-
-							henchThing.Visible = true;
-						}
-
-						if ( monster )
-						{
-							switch ( Utility.Random( 2 ) )		   
-							{
-								case 0: from.Say("There is not enough reward in this for me."); break;
-								case 1: from.Say("If you hear stories of riches, come and get me."); break;
-							}
-						}
-						else
-						{
-							switch ( Utility.Random( 5 ) )		   
-							{
-								case 0: from.Say("Sorry, but there is not enough reward on this journey for me."); break;
-								case 1: from.Say("I think I will head back to town and get a drink."); break;
-								case 2: from.Say("The risk is not worth the little reward I am getting."); break;
-								case 3: from.Say("Come and find me later when you have a quest for riches."); break;
-								case 4: from.Say("If you hear of any rumors of gold, come and get me."); break;
-							}
-						}
-						GoAway = true;
-					}
-					else if ( from.Fame < 26 )
-					{
-						if ( monster )
-						{
-							switch ( Utility.Random( 2 ) )		   
-							{
-								case 0: from.Say("I will leave soon if we don't find treasure."); break;
-								case 1: from.Say("You said there were riches, but I don't see it."); break;
-							}
-						}
-						else
-						{
-							switch ( Utility.Random( 5 ))		   
-							{
-								case 0: from.Say("I will have to leave soon if we don't find some treasure."); break;
-								case 1: from.Say("I feel this quest is a dead end and may leave soon."); break;
-								case 2: from.Say("This lack of treasure is not what I came along for."); break;
-								case 3: from.Say("You promised riches, but I fear there is none."); break;
-								case 4: from.Say("What are we looking for? It is obviously not treasure."); break;
-							}
-						}
-					}
-				}
-
-				((BaseCreature)from).Loyalty = 100;
+				SetNextMorale( m, DateTime.Now + m_HenchTick );
+				return;
 			}
 
-			return GoAway;
+			// Already clocked out and waiting for the two-second departure.
+			if ( next == DateTime.MaxValue )
+				return;
+
+			// Bandaging is part of this real-time morale beat now.
+			BandageMySelf( m );
+			bc.Loyalty = 100;
+
+			// Rest locations follow the same rules as the summon check: the
+			// owner's own house and every zero-logout region freeze the clock.
+			// Push the deadline forward so leaving one never charges the time
+			// spent resting.
+			if ( IsInRestRegion( owner ) )
+			{
+				SetNextMorale( m, DateTime.Now + m_HenchTick );
+				return;
+			}
+
+			if ( DateTime.Now < next )
+				return;
+
+			int steps = 1 + (int)( ( DateTime.Now - next ).TotalMinutes );
+
+			if ( steps > 60 )
+				steps = 60;
+
+			m.Fame = m.Fame - ( 5 * steps );
+
+			if ( m.Fame < 0 )
+			{
+				m.Fame = 0;
+				ClockOut( m );
+				return;
+			}
+
+			SetNextMorale( m, next + TimeSpan.FromMinutes( steps ) );
+
+			if ( m.Fame < 26 )
+				SayRunningOut( m );
+		}
+
+		// Paid time is exhausted: put the gear back on the deed, clear its
+		// serial and let the henchman leave. Lifted from the old OnMoving.
+		private static void ClockOut( Mobile from )
+		{
+			// The henchman stays around for two seconds so the client can hear
+			// the departure line; do not let another tick clock it out twice.
+			SetNextMorale( from, DateTime.MaxValue );
+
+			bool monster = ( from is HenchmanMonster );
+
+			// Save the gear before the deed is cleared below and the henchman
+			// deletes itself.
+			StashGear( from );
+
+			ArrayList targets = new ArrayList();
+			foreach ( Item item in World.Items.Values )
+			if ( item is HenchmanItem )
+			{
+				HenchmanItem henchItem = (HenchmanItem)item;
+				if ( henchItem.HenchSerial == from.Serial )
+				{
+					targets.Add( item );
+				}
+			}
+			for ( int i = 0; i < targets.Count; ++i )
+			{
+				Item item = ( Item )targets[ i ];
+				HenchmanItem henchThing = (HenchmanItem)item;
+				henchThing.HenchTimer = from.Fame;
+				henchThing.HenchBandages = from.Hunger;
+				henchThing.LootType = LootType.Blessed;
+				henchThing.HenchSerial = 0;
+
+				if ( item is HenchmanArcherItem ){ henchThing.Name = "archer henchman"; }
+				else if ( item is HenchmanFighterItem ){ henchThing.Name = "fighter henchman"; }
+				else if ( item is HenchmanMonsterItem ){ henchThing.Name = "creature henchman"; monster = true; }
+				else { henchThing.Name = "wizard henchman"; }
+
+				henchThing.Visible = true;
+			}
+
+			if ( monster )
+			{
+				switch ( Utility.Random( 2 ) )
+				{
+					case 0: from.Say("There is not enough reward in this for me."); break;
+					case 1: from.Say("If you hear stories of riches, come and get me."); break;
+				}
+			}
+			else
+			{
+				switch ( Utility.Random( 5 ) )
+				{
+					case 0: from.Say("Sorry, but there is not enough reward on this journey for me."); break;
+					case 1: from.Say("I think I will head back to town and get a drink."); break;
+					case 2: from.Say("The risk is not worth the little reward I am getting."); break;
+					case 3: from.Say("Come and find me later when you have a quest for riches."); break;
+					case 4: from.Say("If you hear of any rumors of gold, come and get me."); break;
+				}
+			}
+
+			if ( !monster )
+				Server.Gumps.HenchmanCustomizeGump.CloseFor( from.ControlMaster );
+
+			Timer.DelayCall( TimeSpan.FromSeconds( 2.0 ), new TimerCallback( from.Delete ) );
+		}
+
+		private static void SayRunningOut( Mobile from )
+		{
+			if ( from is HenchmanMonster )
+			{
+				switch ( Utility.Random( 2 ) )
+				{
+					case 0: from.Say("I will leave soon if we don't find treasure."); break;
+					case 1: from.Say("You said there were riches, but I don't see it."); break;
+				}
+			}
+			else
+			{
+				switch ( Utility.Random( 5 ) )
+				{
+					case 0: from.Say("I will have to leave soon if we don't find some treasure."); break;
+					case 1: from.Say("I feel this quest is a dead end and may leave soon."); break;
+					case 2: from.Say("This lack of treasure is not what I came along for."); break;
+					case 3: from.Say("You promised riches, but I fear there is none."); break;
+					case 4: from.Say("What are we looking for? It is obviously not treasure."); break;
+				}
+			}
 		}
 
 		public static void BandageMySelf( Mobile m )

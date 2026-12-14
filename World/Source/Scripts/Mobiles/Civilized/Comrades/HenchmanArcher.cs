@@ -24,19 +24,16 @@ namespace Server.Mobiles
 		private int m_ArmorResistance;
 		private int m_ProtectResistance;
 
-		public override void OnMovement( Mobile m, Point3D oldLocation )
-		{
-			bool GoAway = HenchmanFunctions.OnMoving( m, oldLocation, this, m_NextMorale );
-			if ( GoAway == true ){ HenchmanCustomizeGump.CloseFor( ControlMaster ); Timer.DelayCall( TimeSpan.FromSeconds( 2.0 ), new TimerCallback( Delete ) ); }
-			else { m_NextMorale = (DateTime.Now + TimeSpan.FromSeconds( 60 )); }
-		}
-
 		[Constructable] 
 		public HenchmanArcher( int myBody, int nMounted, double nSkills, int nStats, int nMount ) : base( AIType.AI_Archer, FightMode.Closest, 10, 1, 0.2, 0.4 )
 		{
 			Name = "henchman";
 			Body = myBody;
 			RangeFight = 7;
+
+			// The real-time clock reads this as the next minute the henchman
+			// has to pay for.
+			m_NextMorale = (DateTime.Now + TimeSpan.FromSeconds( 60 ));
 
 			// BaseCreature's constructor rolls a random gender for the Jako
 			// taming system. Human henchmen must follow the gender stored on
@@ -270,8 +267,10 @@ namespace Server.Mobiles
 			HenchmanFunctions.StashGear( this );
 
 			// The five-second clean-up in Deserialize (and a staff [remove) also
-			// lands here: the gear is stashed above and the deed must not keep
+			// lands here: write the remaining paid time back to the deed (this
+			// path skips the death/release stamps) before the deed stops
 			// pointing at a mobile that no longer exists.
+			HenchmanFunctions.StampDeed( this );
 			HenchmanFunctions.ClearDeedSerial( this );
 
 			base.OnDelete();

@@ -19,19 +19,16 @@ namespace Server.Mobiles
 		private DateTime m_NextMorale;
 		public DateTime NextMorale{ get{ return m_NextMorale; } set{ m_NextMorale = value; } }
 
-		public override void OnMovement( Mobile m, Point3D oldLocation )
-		{
-			bool GoAway = HenchmanFunctions.OnMoving( m, oldLocation, this, m_NextMorale );
-			if ( GoAway == true ){ Timer.DelayCall( TimeSpan.FromSeconds( 2.0 ), new TimerCallback( Delete ) ); }
-			else { m_NextMorale = (DateTime.Now + TimeSpan.FromSeconds( 60 )); }
-		}
-
 		[Constructable] 
 		public HenchmanMonster( int myBody, int nMounted, double nSkills, int nStats, int nType, int nSound ) : base( AIType.AI_Melee, FightMode.Closest, 10, 1, 0.2, 0.4 )
 		{
 			Name = "henchman";
 			Body = myBody;
 			BaseSoundID = nSound;
+
+			// The real-time clock reads this as the next minute the henchman
+			// has to pay for.
+			m_NextMorale = (DateTime.Now + TimeSpan.FromSeconds( 60 ));
 
 			if ( nType == 3 )
 			{
@@ -246,6 +243,7 @@ namespace Server.Mobiles
 		// not keep pointing at the deleted mobile.
 		public override void OnDelete()
 		{
+			HenchmanFunctions.StampDeed( this );
 			HenchmanFunctions.ClearDeedSerial( this );
 			base.OnDelete();
 		}
