@@ -11,9 +11,9 @@ namespace Server.Gumps
 	// mirrors HenchmanInfoGump row for row, so the owner reads the same panel for
 	// either kind of henchman. Creature henchmen cannot swap equipment, so their
 	// resistances are shown as totals only and their damage comes from the
-	// stat-scaled BaseCreature range; every row the human panel fills with a stat
-	// a creature henchman does not have is drawn as a line of seven dashes, so
-	// the rows both panels share stay aligned.
+	// stat-scaled BaseCreature range; every human row they cannot produce a value
+	// for keeps that panel's stat name and shows N/A instead of a number, so the
+	// rows both panels share stay aligned.
 	public class HenchmanCreatureInfoGump : Gump
 	{
 		// Tooltips name the source of each value, worded like the human henchman
@@ -30,10 +30,10 @@ namespace Server.Gumps
 		private const string TooltipSwingSpeed = "Determined by dexterity.";
 		private const string TooltipSkillLevel = "Determined by your highest primary skill.";
 
-		// Stands in for a human-panel row that shows a gear-based stat (hit chance,
-		// cast speed, ...) a creature henchman does not have.
-		private const string MissingStatMarker = "-------";
-		private const string MissingStatTooltip = "N/A";
+		// Stands in for a human-panel row that needs equipment (hit chance, cast
+		// speed, ...). The stat name is kept and the value reads N/A.
+		private const string UnavailableStatValue = "N/A";
+		private const string TooltipUnavailable = "Creature henchmen receive bonuses to attributes, resistances, and regeneration but cannot use equipment.";
 
 		public HenchmanCreatureInfoGump( Mobile henchman, Mobile from ) : base( 50, 50 )
 		{
@@ -101,11 +101,11 @@ namespace Server.Gumps
 			AddStatLine( 260, 375, 80, "Mana Regen", string.Format( "{0}", skillRegen ), TooltipRegen, color, colCD );
 
 			// Low Mana only appears on the human panel when the shard enables the
-			// cap, so the placeholder is conditional too and the rows stay aligned.
+			// cap, so its row is conditional here too and the rows stay aligned.
 			if ( MyServerSettings.LowerMana() > 0 )
-				AddMissingStatLine( 260, color, colCD );
+				AddUnavailableStatLine( 260, 375, 80, "Low Mana", color, colCD );
 
-			AddMissingStatLine( 260, color, colCD ); // Spell Damage + : creature damage is not spell based.
+			AddUnavailableStatLine( 260, 375, 80, "Spell Damage +", color, colCD );
 
 			AddStatLine( 260, 375, 80, "Time Remaining", string.Format( "{0} minutes", (int)( henchman.Fame / 5 ) ), TooltipTime, color, colCD );
 
@@ -117,33 +117,36 @@ namespace Server.Gumps
 
 			var colEF = new YPosition( 80, 35 );
 
-			AddMissingStatLine( 500, color, colEF ); // Hit Chance : no equipment, so no weapon hit bonus.
-			AddMissingStatLine( 500, color, colEF ); // Defend Chance : no equipment, so no defence bonus.
+			AddUnavailableStatLine( 500, 615, 80, "Hit Chance", color, colEF );
+			AddUnavailableStatLine( 500, 615, 80, "Defend Chance", color, colEF );
 
 			AddStatLine( 500, 615, 80, "Swing Speed", string.Format( "{0}s", new DateTime( SwingSpeed.Ticks ).ToString( "s.ff" ) ), TooltipSwingSpeed, color, colEF );
 
-			AddMissingStatLine( 500, color, colEF ); // Swing Speed + : no equipment to speed the swing up.
+			AddUnavailableStatLine( 500, 615, 80, "Swing Speed +", color, colEF );
 
 			// Base Damage takes the place of the human panel's Damage Increase: it is
 			// the creature henchman's single damage readout.
 			AddStatLine( 500, 615, 80, "Base Damage", string.Format( "{0} - {1}", damageMin, damageMax ), TooltipBaseDamage, color, colEF );
 
-			AddMissingStatLine( 500, color, colEF ); // Reflect Damage : no equipment, so no reflection.
-			AddMissingStatLine( 500, color, colEF ); // Fast Cast : no equipment, so no faster casting.
-			AddMissingStatLine( 500, color, colEF ); // Cast Recovery : no equipment, so no faster recovery.
+			AddUnavailableStatLine( 500, 615, 80, "Reflect Damage", color, colEF );
+			AddUnavailableStatLine( 500, 615, 80, "Fast Cast", color, colEF );
+			AddUnavailableStatLine( 500, 615, 80, "Cast Recovery", color, colEF );
 
 			AddStatLine( 500, 615, 80, "Skill Level", string.Format( "{0:F1}", HenchmanFunctions.GetOwnerSkill( from ) ), TooltipSkillLevel, color, colEF );
 		}
 
-		// Draws the placeholder row used where the human henchman panel shows a stat
-		// this creature does not have. It advances the column exactly like a real
-		// stat line, so the rows below it stay in step with that panel, and it
-		// answers "N/A" if the owner hovers it.
-		private void AddMissingStatLine( int labelX, string color, YPosition yPos )
+		// Draws a row that the human henchman panel fills from equipment and a
+		// creature henchman cannot have. The stat keeps its human-panel name, the
+		// value column reads N/A, and both halves answer with the shared
+		// explanation on hover. It advances the column exactly like AddStatLine,
+		// so the rows below stay in step with the human panel.
+		private void AddUnavailableStatLine( int labelX, int valueX, int width, string label, string color, YPosition yPos )
 		{
 			int currentY = yPos.Next();
-			AddHtml( labelX, currentY, 200, 20, @"<BODY><BASEFONT Color=" + color + ">" + MissingStatMarker + "</BASEFONT></BODY>", false, false );
-			AddTooltip( MissingStatTooltip );
+			AddHtml( labelX, currentY, 200, 20, @"<BODY><BASEFONT Color=" + color + ">" + label + "</BASEFONT></BODY>", false, false );
+			AddTooltip( TooltipUnavailable );
+			AddHtml( valueX, currentY, width, 20, @"<BODY><BASEFONT Color=" + color + "><div align=right>" + UnavailableStatValue + "</div></BASEFONT></BODY>", false, false );
+			AddTooltip( TooltipUnavailable );
 		}
 
 		// Creature henchmen cannot wear gear, so the "+ N" part of a stat line is
