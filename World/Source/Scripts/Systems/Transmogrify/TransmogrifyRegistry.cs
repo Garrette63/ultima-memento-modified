@@ -66,10 +66,31 @@ namespace Server.Items
 			}
 		}
 
-		public static void Initialize()
+		// The core runs Configure() before World.Load() and Initialize() after it.
+		// World.Load() fires EventSink.WorldLoad at its very end, so subscribing to
+		// it from Initialize() is too late: on every startup the hook never fired,
+		// the file was never read back, and the first save then wrote the empty
+		// in-memory table over it - which is why a rename did not survive a
+		// restart. Subscribe here so the startup load is actually seen.
+		public static void Configure()
 		{
 			EventSink.WorldLoad += new WorldLoadEventHandler( OnWorldLoad );
 			EventSink.WorldSave += new WorldSaveEventHandler( OnWorldSave );
+		}
+
+		private static bool m_RecoveryPending;
+
+		public static void Initialize()
+		{
+			// Initialize() runs after World.Load() has completed, so this is the
+			// first point at which the rename recovery may safely build the template
+			// items it compares against.
+			if ( m_RecoveryPending )
+			{
+				m_RecoveryPending = false;
+
+				RunRecovery();
+			}
 		}
 
 		public static bool Has( Item item )
@@ -402,9 +423,18 @@ namespace Server.Items
 		{
 			Load();
 
-			// Runs after the file is read and the world is fully in memory, so
-			// World.FindItem can be trusted and a record lost by an older build can
-			// be rebuilt before anyone moves the item.
+			// WorldLoad is fired from inside World.Load, before it clears its loading
+			// flag. Creating and deleting a template item there would only queue the
+			// delete, so hand that half to Initialize(); a later world load while the
+			// shard is already running can do it immediately.
+			if ( World.Loading )
+				m_RecoveryPending = true;
+			else
+				RunRecovery();
+		}
+
+		private static void RunRecovery()
+		{
 			try
 			{
 				RecoverLostRenames();
