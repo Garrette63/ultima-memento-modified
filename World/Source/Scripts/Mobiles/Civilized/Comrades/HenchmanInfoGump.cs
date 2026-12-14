@@ -9,9 +9,23 @@ namespace Server.Gumps
 {
 	// Displays the stats of a live human henchman. This mirrors the player
 	// StatsGump, but leaves out the player-only fields and adds the henchman
-	// resistances, bandage supply and remaining hire time.
+	// resistances, bandage supply and remaining hire time. Its tooltips name the
+	// source of each value, and HenchmanCreatureInfoGump mirrors both the layout
+	// and the wording for creature henchmen.
 	public class HenchmanInfoGump : Gump
 	{
+		// Tooltips name the source of each value, so the panel explains itself.
+		private const string TooltipStats = "Determined by class role, plus any bonuses from equipment.";
+		private const string TooltipResist = "Base resistance determined by skill level, value from gear in parentheses.";
+		private const string TooltipBandages = "Used to heal.";
+		private const string TooltipHits = "Determined by strength, plus any bonuses from equipment.";
+		private const string TooltipStamina = "Determined by dexterity, plus any bonuses from equipment.";
+		private const string TooltipMana = "Determined by intelligence, plus any bonuses from equipment.";
+		private const string TooltipTime = "One minute per 5 gold worth of payment, maximum six hours.";
+		private const string TooltipSwingSpeed = "Determined by dexterity and equipment.";
+		private const string TooltipSkillLevel = "Determined by your highest primary skill.";
+		private const string TooltipEquipment = "Determined by equipment.";
+
 		private Mobile m_Henchman;
 		private Mobile m_From;
 
@@ -75,47 +89,42 @@ namespace Server.Gumps
 
 			var colAB = new YPosition( 80, 35 );
 
-			AddStatLine( 20, 135, 80, "Strength", string.Format( "{0} + {1}", henchman.RawStr, henchman.Str - henchman.RawStr ), null, color, colAB );
-			AddStatLine( 20, 135, 80, "Dexterity", string.Format( "{0} + {1}", henchman.RawDex, henchman.Dex - henchman.RawDex ), null, color, colAB );
-			AddStatLine( 20, 135, 80, "Intelligence", string.Format( "{0} + {1}", henchman.RawInt, henchman.Int - henchman.RawInt ), null, color, colAB );
-			AddStatLine( 20, 135, 80, "Physical Resist", GetResistanceText( henchman, ResistanceType.Physical ), GetResistanceTooltip(), color, colAB );
-			AddStatLine( 20, 135, 80, "Fire Resist", GetResistanceText( henchman, ResistanceType.Fire ), GetResistanceTooltip(), color, colAB );
-			AddStatLine( 20, 135, 80, "Cold Resist", GetResistanceText( henchman, ResistanceType.Cold ), GetResistanceTooltip(), color, colAB );
-			AddStatLine( 20, 135, 80, "Poison Resist", GetResistanceText( henchman, ResistanceType.Poison ), GetResistanceTooltip(), color, colAB );
-			AddStatLine( 20, 135, 80, "Energy Resist", GetResistanceText( henchman, ResistanceType.Energy ), GetResistanceTooltip(), color, colAB );
-			AddStatLine( 20, 135, 80, "Bandages", string.Format( "{0}", henchman.Hunger ), "Bandages this henchman can use to heal themselves.", color, colAB );
+			AddStatLine( 20, 135, 80, "Strength", string.Format( "{0} + {1}", henchman.RawStr, henchman.Str - henchman.RawStr ), TooltipStats, color, colAB );
+			AddStatLine( 20, 135, 80, "Dexterity", string.Format( "{0} + {1}", henchman.RawDex, henchman.Dex - henchman.RawDex ), TooltipStats, color, colAB );
+			AddStatLine( 20, 135, 80, "Intelligence", string.Format( "{0} + {1}", henchman.RawInt, henchman.Int - henchman.RawInt ), TooltipStats, color, colAB );
+			AddStatLine( 20, 135, 80, "Physical Resist", GetResistanceText( henchman, ResistanceType.Physical ), TooltipResist, color, colAB );
+			AddStatLine( 20, 135, 80, "Fire Resist", GetResistanceText( henchman, ResistanceType.Fire ), TooltipResist, color, colAB );
+			AddStatLine( 20, 135, 80, "Cold Resist", GetResistanceText( henchman, ResistanceType.Cold ), TooltipResist, color, colAB );
+			AddStatLine( 20, 135, 80, "Poison Resist", GetResistanceText( henchman, ResistanceType.Poison ), TooltipResist, color, colAB );
+			AddStatLine( 20, 135, 80, "Energy Resist", GetResistanceText( henchman, ResistanceType.Energy ), TooltipResist, color, colAB );
+			AddStatLine( 20, 135, 80, "Bandages", string.Format( "{0}", henchman.Hunger ), TooltipBandages, color, colAB );
 
 			var colCD = new YPosition( 80, 35 );
 
-			AddStatLine( 260, 375, 80, "Hits", string.Format( "{0} + {1}", henchman.Hits - AosAttributes.GetValue( henchman, AosAttribute.BonusHits ), AosAttributes.GetValue( henchman, AosAttribute.BonusHits ) ), null, color, colCD );
-			AddStatLine( 260, 375, 80, "Stamina", string.Format( "{0} + {1}", henchman.Stam - AosAttributes.GetValue( henchman, AosAttribute.BonusStam ), AosAttributes.GetValue( henchman, AosAttribute.BonusStam ) ), null, color, colCD );
-			AddStatLine( 260, 375, 80, "Mana", string.Format( "{0} + {1}", henchman.Mana - AosAttributes.GetValue( henchman, AosAttribute.BonusMana ), AosAttributes.GetValue( henchman, AosAttribute.BonusMana ) ), null, color, colCD );
-			AddStatLine( 260, 375, 80, "Hits Regen", string.Format( "{0}", AosAttributes.GetValue( henchman, AosAttribute.RegenHits ) ), "Regenerates hit points over time", color, colCD );
-			AddStatLine( 260, 375, 80, "Stamina Regen", string.Format( "{0}", AosAttributes.GetValue( henchman, AosAttribute.RegenStam ) ), null, color, colCD );
-			AddStatLine( 260, 375, 80, "Mana Regen", string.Format( "{0}", AosAttributes.GetValue( henchman, AosAttribute.RegenMana ) ), null, color, colCD );
+			AddStatLine( 260, 375, 80, "Hits", string.Format( "{0} + {1}", henchman.Hits - AosAttributes.GetValue( henchman, AosAttribute.BonusHits ), AosAttributes.GetValue( henchman, AosAttribute.BonusHits ) ), TooltipHits, color, colCD );
+			AddStatLine( 260, 375, 80, "Stamina", string.Format( "{0} + {1}", henchman.Stam - AosAttributes.GetValue( henchman, AosAttribute.BonusStam ), AosAttributes.GetValue( henchman, AosAttribute.BonusStam ) ), TooltipStamina, color, colCD );
+			AddStatLine( 260, 375, 80, "Mana", string.Format( "{0} + {1}", henchman.Mana - AosAttributes.GetValue( henchman, AosAttribute.BonusMana ), AosAttributes.GetValue( henchman, AosAttribute.BonusMana ) ), TooltipMana, color, colCD );
+			AddStatLine( 260, 375, 80, "Hits Regen", string.Format( "{0}", AosAttributes.GetValue( henchman, AosAttribute.RegenHits ) ), TooltipEquipment, color, colCD );
+			AddStatLine( 260, 375, 80, "Stamina Regen", string.Format( "{0}", AosAttributes.GetValue( henchman, AosAttribute.RegenStam ) ), TooltipEquipment, color, colCD );
+			AddStatLine( 260, 375, 80, "Mana Regen", string.Format( "{0}", AosAttributes.GetValue( henchman, AosAttribute.RegenMana ) ), TooltipEquipment, color, colCD );
 
 			if ( MyServerSettings.LowerMana() > 0 )
-				AddStatLine( 260, 375, 80, "Low Mana", string.Format( "{0}/{1}%", AosAttributes.GetValue( henchman, AosAttribute.LowerManaCost, false ), MyServerSettings.LowerMana() ), "Reduces mana cost of casting spells and using abilities", color, colCD );
+				AddStatLine( 260, 375, 80, "Low Mana", string.Format( "{0}/{1}%", AosAttributes.GetValue( henchman, AosAttribute.LowerManaCost, false ), MyServerSettings.LowerMana() ), TooltipEquipment, color, colCD );
 
-			AddStatLine( 260, 375, 80, "Spell Damage +", string.Format( "{0}/{1}%", AosAttributes.GetValue( henchman, AosAttribute.SpellDamage ), SDICap ), "Increases damage done by spells", color, colCD );
-			AddStatLine( 260, 375, 80, "Time Remaining", string.Format( "{0} minutes", (int)( henchman.Fame / 5 ) ), "Approximate time before the henchman leaves.", color, colCD );
+			AddStatLine( 260, 375, 80, "Spell Damage +", string.Format( "{0}/{1}%", AosAttributes.GetValue( henchman, AosAttribute.SpellDamage ), SDICap ), TooltipEquipment, color, colCD );
+			AddStatLine( 260, 375, 80, "Time Remaining", string.Format( "{0} minutes", (int)( henchman.Fame / 5 ) ), TooltipTime, color, colCD );
 
 			var colEF = new YPosition( 80, 35 );
 
-			AddStatLine( 500, 615, 80, "Hit Chance", string.Format( "{0}/{1}%", AosAttributes.GetValue( henchman, AosAttribute.AttackChance ), 45 ), "Increases chance to land weapon attacks", color, colEF );
-			AddStatLine( 500, 615, 80, "Defend Chance", string.Format( "{0}/{1}%", AosAttributes.GetValue( henchman, AosAttribute.DefendChance ), 45 ), "Increases chance to dodge weapon attacks", color, colEF );
-			AddStatLine( 500, 615, 80, "Swing Speed", string.Format( "{0}s", new DateTime( SwingSpeed.Ticks ).ToString( "s.ff" ) ), "Duration between weapon attacks", color, colEF );
-			AddStatLine( 500, 615, 80, "Swing Speed +", string.Format( "{0}/{1}%", AosAttributes.GetValue( henchman, AosAttribute.WeaponSpeed ), 60 ), "Increases attack speed of weapon attacks", color, colEF );
-			AddStatLine( 500, 615, 80, "Damage Increase", string.Format( "{0}/{1}%", weaponDamage, 100 ), "Increases damage of weapon attacks", color, colEF );
-			AddStatLine( 500, 615, 80, "Reflect Damage", string.Format( "{0}/{1}%", AosAttributes.GetValue( henchman, AosAttribute.ReflectPhysical ), 100 ), "Percent of received physical damage that the attacker also receives", color, colEF );
-			AddStatLine( 500, 615, 80, "Fast Cast", string.Format( "{0}", AosAttributes.GetValue( henchman, AosAttribute.CastSpeed ) ), string.Format( "Cast Speed Increase: Pure Knights ({0}) / Otherwise ({1})", 4, 2 ), color, colEF );
-			AddStatLine( 500, 615, 80, "Cast Recovery", string.Format( "{0}", AosAttributes.GetValue( henchman, AosAttribute.CastRecovery ) ), null, color, colEF );
-			AddStatLine( 500, 615, 80, "Skill Level", string.Format( "{0:F1}", HenchmanFunctions.GetOwnerSkill( from ) ), "The owner's highest non-secondary skill, which seeds this henchman's skills.", color, colEF );
-		}
-
-		private static string GetResistanceTooltip()
-		{
-			return "Total resistance; the value from worn gear is shown in parentheses.";
+			AddStatLine( 500, 615, 80, "Hit Chance", string.Format( "{0}/{1}%", AosAttributes.GetValue( henchman, AosAttribute.AttackChance ), 45 ), TooltipEquipment, color, colEF );
+			AddStatLine( 500, 615, 80, "Defend Chance", string.Format( "{0}/{1}%", AosAttributes.GetValue( henchman, AosAttribute.DefendChance ), 45 ), TooltipEquipment, color, colEF );
+			AddStatLine( 500, 615, 80, "Swing Speed", string.Format( "{0}s", new DateTime( SwingSpeed.Ticks ).ToString( "s.ff" ) ), TooltipSwingSpeed, color, colEF );
+			AddStatLine( 500, 615, 80, "Swing Speed +", string.Format( "{0}/{1}%", AosAttributes.GetValue( henchman, AosAttribute.WeaponSpeed ), 60 ), TooltipEquipment, color, colEF );
+			AddStatLine( 500, 615, 80, "Damage Increase", string.Format( "{0}/{1}%", weaponDamage, 100 ), TooltipEquipment, color, colEF );
+			AddStatLine( 500, 615, 80, "Reflect Damage", string.Format( "{0}/{1}%", AosAttributes.GetValue( henchman, AosAttribute.ReflectPhysical ), 100 ), TooltipEquipment, color, colEF );
+			AddStatLine( 500, 615, 80, "Fast Cast", string.Format( "{0}", AosAttributes.GetValue( henchman, AosAttribute.CastSpeed ) ), TooltipEquipment, color, colEF );
+			AddStatLine( 500, 615, 80, "Cast Recovery", string.Format( "{0}", AosAttributes.GetValue( henchman, AosAttribute.CastRecovery ) ), TooltipEquipment, color, colEF );
+			AddStatLine( 500, 615, 80, "Skill Level", string.Format( "{0:F1}", HenchmanFunctions.GetOwnerSkill( from ) ), TooltipSkillLevel, color, colEF );
 		}
 
 		private static string GetResistanceText( Mobile m, ResistanceType type )
