@@ -11,9 +11,11 @@ namespace Server.Items
 	//
 	// The record lives in Saves/Transmogrify/Originals.xml - one row per item, keyed
 	// by serial, holding the ItemID and hue it had when its baseline was first
-	// recorded (by Apply or by the first Revert). Rows are dropped when the item no
-	// longer exists; a revert KEEPS its row, so the art that was logged as the
-	// original stays available to every later revert.
+	// recorded (by Apply or by the first Revert). Stale rows are dropped when the
+	// world loads, not while it saves: World.FindItem can be blind to items during
+	// a save, and pruning there silently threw away live rows. A revert KEEPS its
+	// row, so the art that was logged as the original stays available to every
+	// later revert.
 	public static class TransmogrifyRegistry
 	{
 		private class Original
@@ -154,6 +156,35 @@ namespace Server.Items
 			original.Renamed = renamed;
 		}
 
+		// Creates the record for an item whose row was lost while its renamed Name
+		// survived (the old prune-at-save path could empty the file before this
+		// build). The name the class template would use is planted as the original,
+		// so a lift keeps the player's name and Revert can still put the artefact's
+		// own name back. False when a row already exists.
+		public static bool RecoverRename( Item item, string originalName )
+		{
+			if ( item == null || item.Deleted || string.IsNullOrEmpty( originalName ) )
+				return false;
+
+			int serial = item.Serial.Value;
+
+			if ( m_Table.ContainsKey( serial ) )
+				return false;
+
+			Original original = new Original();
+
+			original.ItemID = item.ItemID;
+			original.Hue = item.Hue;
+			original.HasName = true;
+			original.Name = originalName;
+			original.NameIsDefault = false;
+			original.Renamed = true;
+
+			m_Table[serial] = original;
+
+			return true;
+		}
+
 		// What the tooltip shows as the item's name: an authored caption wins,
 		// then the stored/default Name, then the base-art label. Mirrors
 		// TransmogrifyGump.VisibleName so the load-time upgrade below sees the
@@ -202,8 +233,8 @@ namespace Server.Items
 		}
 
 		// Turns the loot tier display off (or back on) for one item. The flag rides on
-		// the same row as the original appearance record, so it saves and prunes with
-		// it - no extra file and no core change.
+		// the same row as the original appearance record, so it saves with it - no
+		// extra file and no core change.
 		public static void SetTierHidden( Item item, bool hidden )
 		{
 			if ( item == null || item.Deleted )
@@ -230,11 +261,11 @@ namespace Server.Items
 			original.TierHidden = hidden;
 
 			// Persist immediately, like a first Revert does, so the switch survives a
-			// crash before the next world save. Do not prune: World.FindItem can be
-			// blind to an item while it is being moved or equipped.
+			// crash before the next world save. Save never prunes, so the row we
+			// just made can never be mistaken for stale.
 			try
 			{
-				Save( false );
+				Save();
 			}
 			catch ( Exception ex )
 			{
@@ -306,12 +337,11 @@ namespace Server.Items
 			Remember( item );
 
 			// Persist the baseline now rather than waiting for the next world save:
-			// this is the one case where the row is created by Revert itself. Do not
-			// prune here - World.FindItem can be blind to an item while it is being
-			// moved or equipped, and pruning would delete the row we just made.
+			// this is the one case where the row is created by Revert itself. Save
+			// never prunes, so the row we just made can never be mistaken for stale.
 			try
 			{
-				Save( false );
+				Save();
 			}
 			catch ( Exception ex )
 			{
@@ -371,12 +401,30 @@ namespace Server.Items
 		private static void OnWorldLoad()
 		{
 			Load();
+
+			// Runs after the file is read and the world is fully in memory, so
+			// World.FindItem can be trusted and a record lost by an older build can
+			// be rebuilt before anyone moves the item.
+			try
+			{
+				RecoverLostRenames();
+			}
+			catch ( Exception ex )
+			{
+				Console.WriteLine( "[Transmogrify] recovering lost renames failed: {0}", ex );
+			}
 		}
 
 		private static void OnWorldSave( WorldSaveEventArgs e )
 		{
 			try
 			{
+				// Never prune here. A world save is exactly when World.FindItem can
+				// be blind to live items (the save strategy has already walked the
+				// world and items may be between containers), and the old
+				// prune-at-save path emptied this file while the items themselves
+				// were still saved. Load drops genuinely stale rows instead, once
+				// the world is fully in memory.
 				Save();
 			}
 			catch ( Exception ex )
@@ -487,20 +535,101 @@ namespace Server.Items
 			}
 		}
 
-		private static void Save()
+		// Repairs records lost by older builds. A gift artefact whose saved name no
+		// longer matches the name its class gives a fresh instance was renamed by a
+		// player (transmog, or an appearance tool allowed by S_ChangeArtyLook) while
+		// its row was missing: plant the template name as the original and mark it
+		// renamed, so the lift repair leaves the name alone and Revert still knows
+		// what to restore.
+		//
+		// Runs once per world load, after every row is loaded and the world is fully
+		// in memory. The item list is copied first because building a template item
+		// registers it in World.Items.
+		private static void RecoverLostRenames()
 		{
-			Save( true );
+			List<Item> items = new List<Item>( World.Items.Values );
+			Dictionary<Type, string> templates = new Dictionary<Type, string>();
+
+			int recovered = 0;
+
+			for ( int i = 0; i < items.Count; i++ )
+			{
+				Item item = items[i];
+
+				if ( item == null || item.Deleted || item.ArtifactLevel <= ArtifactLevel.None || !( item is IGiftable ) )
+					continue;
+
+				if ( string.IsNullOrEmpty( item.Name ) || m_Table.ContainsKey( item.Serial.Value ) )
+					continue;
+
+				string template = TemplateName( item.GetType(), templates );
+
+				if ( template == null || string.Equals( item.Name, template, StringComparison.Ordinal ) )
+					continue;
+
+				if ( RecoverRename( item, template ) )
+					recovered++;
+			}
+
+			if ( recovered == 0 )
+				return;
+
+			Console.WriteLine( "[Transmogrify] recovered {0} renamed artefact{1} whose record was missing.", recovered, recovered == 1 ? "" : "s" );
+
+			try
+			{
+				Save();
+			}
+			catch ( Exception ex )
+			{
+				Console.WriteLine( "[Transmogrify] saving recovered renames failed: {0}", ex );
+			}
 		}
 
-		private static void Save( bool pruneStale )
+		// The name a fresh instance of the item's class gets from its constructor.
+		// Cached per type because this walks every item in the world.
+		private static string TemplateName( Type type, Dictionary<Type, string> cache )
+		{
+			string name;
+
+			if ( cache.TryGetValue( type, out name ) )
+				return name;
+
+			name = null;
+
+			Item template = null;
+
+			try
+			{
+				template = Activator.CreateInstance( type ) as Item;
+
+				if ( template != null && !template.Deleted )
+					name = template.Name;
+			}
+			catch
+			{
+				// A class that cannot be built cannot be recovered.
+			}
+			finally
+			{
+				if ( template != null && !template.Deleted )
+					template.Delete();
+			}
+
+			cache[type] = name;
+
+			return name;
+		}
+
+		// Every row is written, always. Stale rows are dropped by Load once the world
+		// is fully in memory; pruning here is what emptied this file during a save.
+		private static void Save()
 		{
 			string path = FilePath;
 			string dir = Path.GetDirectoryName( path );
 
 			if ( !string.IsNullOrEmpty( dir ) && !Directory.Exists( dir ) )
 				Directory.CreateDirectory( dir );
-
-			List<int> stale = new List<int>();
 
 			// written to a side file and swapped in, so a half-written save can never
 			// replace a good file
@@ -518,15 +647,6 @@ namespace Server.Items
 
 				foreach ( KeyValuePair<int, Original> kv in m_Table )
 				{
-					// do not carry rows for items that are gone; the first-Revert save
-					// deliberately skips this, because the row may be newer than the
-					// item's visibility in World.Items during a move/equip
-					if ( pruneStale && World.FindItem( (Serial) kv.Key ) == null )
-					{
-						stale.Add( kv.Key );
-						continue;
-					}
-
 					xml.WriteStartElement( "item" );
 					xml.WriteAttributeString( "serial", "0x" + kv.Key.ToString( "X8" ) );
 					xml.WriteAttributeString( "id", "0x" + kv.Value.ItemID.ToString( "X4" ) );
@@ -585,12 +705,6 @@ namespace Server.Items
 
 			if ( File.Exists( tmp ) )
 				File.Delete( tmp );
-
-			if ( pruneStale )
-			{
-				for ( int i = 0; i < stale.Count; i++ )
-					m_Table.Remove( stale[i] );
-			}
 		}
 
 		// The tier attribute is only written when the switch is off ("tier=\"off\"").
