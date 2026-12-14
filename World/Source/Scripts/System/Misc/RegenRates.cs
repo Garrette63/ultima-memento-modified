@@ -57,6 +57,9 @@ namespace Server.Misc
 			if ( from is BaseCreature && !((BaseCreature)from).IsAnimatedDead )
 				points += 4;
 
+			if ( from is HenchmanMonster )
+				points += ((HenchmanMonster)from).SkillRegenBonus;
+
 			if ( (from is BaseCreature && ((BaseCreature)from).IsParagon) || from is Leviathan )
 				points += 40;
 
@@ -102,6 +105,9 @@ namespace Server.Misc
 				cappedPoints = Math.Min( cappedPoints, 24 );
 
 			points += cappedPoints;
+
+			if ( from is HenchmanMonster )
+				points += ((HenchmanMonster)from).SkillRegenBonus;
 
 			if ( points < -1 )
 				points = -1;
@@ -149,6 +155,9 @@ namespace Server.Misc
 					cappedPoints = Math.Min( cappedPoints, MyServerSettings.PlayerLevelMod( 9, from ) ); // 18
 
 				totalPoints += cappedPoints;
+
+				if ( from is HenchmanMonster )
+					totalPoints += ((HenchmanMonster)from).SkillRegenBonus;
 
 				if ( totalPoints < -1 )
 					totalPoints = -1;

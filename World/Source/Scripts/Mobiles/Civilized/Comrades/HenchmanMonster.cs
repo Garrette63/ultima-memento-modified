@@ -19,6 +19,12 @@ namespace Server.Mobiles
 		private DateTime m_NextMorale;
 		public DateTime NextMorale{ get{ return m_NextMorale; } set{ m_NextMorale = value; } }
 
+		// Skill-based regeneration for creature henchmen, who cannot wear
+		// gear: one point in hits, stamina and mana per ten skill starting
+		// at 30, capped at ten.
+		private int m_SkillRegenBonus;
+		public int SkillRegenBonus{ get{ return m_SkillRegenBonus; } }
+
 		[Constructable] 
 		public HenchmanMonster( int myBody, int nMounted, double nSkills, int nStats, int nType, int nSound ) : base( AIType.AI_Melee, FightMode.Closest, 10, 1, 0.2, 0.4 )
 		{
@@ -98,6 +104,15 @@ namespace Server.Mobiles
 			// owner's highest non-secondary skill (see HenchmanFunctions).
 			int nSkillBonus = (int)( nSkills / 2 );
 			int nResistBonus = (int)( nSkills / 5 );
+
+			// Creature henchmen cannot wear gear, so their regeneration scales
+			// directly from the same skill the rest of their stats use: one
+			// point in each pool per ten skill starting at 30, capped at 10.
+			int nRegenBonus = 1 + (int)( ( nSkills - 30.0 ) / 10.0 );
+
+			if ( nRegenBonus < 1 ){ nRegenBonus = 1; } else if ( nRegenBonus > 10 ){ nRegenBonus = 10; }
+
+			m_SkillRegenBonus = nRegenBonus;
 
 			if ( nArmor > 70 ){ nArmor = 70; }
 			if ( nProtect > 70 ){ nProtect = 70; }

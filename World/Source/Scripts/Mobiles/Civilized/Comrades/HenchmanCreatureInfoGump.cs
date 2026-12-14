@@ -23,6 +23,8 @@ namespace Server.Gumps
 			// that opens this one).
 			HenchmanFunctions.RefreshFromOwner( henchman );
 
+			int skillRegen = ( henchman is HenchmanMonster ? ((HenchmanMonster)henchman).SkillRegenBonus : 0 );
+
 			from.SendSound( 0x4A );
 
 			Closable = true;
@@ -82,6 +84,9 @@ namespace Server.Gumps
 			AddStatLine( 500, 615, 80, "Bandages", string.Format( "{0}", henchman.Hunger ), "Bandages this henchman can use to heal themselves.", color, colEF );
 			AddStatLine( 500, 615, 80, "Time Remaining", string.Format( "{0} minutes", (int)( henchman.Fame / 5 ) ), "Approximate time before the henchman leaves.", color, colEF );
 			AddStatLine( 500, 615, 80, "Skill Level", string.Format( "{0:F1}", HenchmanFunctions.GetOwnerSkill( from ) ), "The owner's highest non-secondary skill, which seeds this henchman's skills.", color, colEF );
+			AddStatLine( 500, 615, 80, "Hits Regen", string.Format( "{0}", skillRegen ), "Regeneration bonus from the henchman's skill (1 point per 10 skill, starting at 30).", color, colEF );
+			AddStatLine( 500, 615, 80, "Stamina Regen", string.Format( "{0}", skillRegen ), null, color, colEF );
+			AddStatLine( 500, 615, 80, "Mana Regen", string.Format( "{0}", skillRegen ), null, color, colEF );
 		}
 
 		// Creature henchmen cannot wear gear, so the "+ N" part of a stat line is
