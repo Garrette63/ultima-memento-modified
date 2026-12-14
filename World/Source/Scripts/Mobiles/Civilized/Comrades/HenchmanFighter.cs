@@ -264,6 +264,7 @@ namespace Server.Mobiles
 
 		public override void OnDelete()
 		{
+			HenchmanFunctions.StopBandageTimer( this );
 			HenchmanCustomizeGump.CloseFor( ControlMaster );
 			HenchmanFunctions.StashGear( this );
 

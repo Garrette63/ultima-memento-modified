@@ -243,6 +243,7 @@ namespace Server.Mobiles
 		// not keep pointing at the deleted mobile.
 		public override void OnDelete()
 		{
+			HenchmanFunctions.StopBandageTimer( this );
 			HenchmanFunctions.StampDeed( this );
 			HenchmanFunctions.ClearDeedSerial( this );
 			base.OnDelete();

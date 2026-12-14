@@ -419,6 +419,77 @@ namespace Server.Misc
 				DecayHenchTime( m );
 		}
 
+		// ------------------------------------------------------------------
+		// Per-henchman bandage clock
+		// ------------------------------------------------------------------
+		// The paid-time clock ticks once a minute, which is far too slow for
+		// poison cures and wound patching. Each summoned henchman instead
+		// carries its own ten-second check. The timer is stopped on death,
+		// clock-out, dismissal and deletion so it cannot outlive the mobile.
+		private static readonly Dictionary<Mobile, BandageTimer> m_BandageTimers = new Dictionary<Mobile, BandageTimer>();
+
+		public static void StartBandageTimer( Mobile henchman )
+		{
+			if ( henchman == null || henchman.Deleted || !IsHiredHenchman( henchman ) )
+				return;
+
+			StopBandageTimer( henchman );
+
+			BandageTimer timer = new BandageTimer( henchman );
+			m_BandageTimers[henchman] = timer;
+			timer.Start();
+		}
+
+		public static void StopBandageTimer( Mobile henchman )
+		{
+			if ( henchman == null )
+				return;
+
+			BandageTimer timer;
+
+			if ( m_BandageTimers.TryGetValue( henchman, out timer ) )
+			{
+				timer.Stop();
+				m_BandageTimers.Remove( henchman );
+			}
+		}
+
+		private sealed class BandageTimer : Timer
+		{
+			private readonly Mobile m_Henchman;
+
+			public BandageTimer( Mobile henchman )
+				: base( TimeSpan.FromSeconds( 10.0 ), TimeSpan.FromSeconds( 10.0 ) )
+			{
+				m_Henchman = henchman;
+				Priority = TimerPriority.OneSecond;
+			}
+
+			protected override void OnTick()
+			{
+				Mobile henchman = m_Henchman;
+
+				if ( henchman == null )
+				{
+					Stop();
+					return;
+				}
+
+				BaseCreature bc = henchman as BaseCreature;
+
+				// Death, dismissal and the shard-restart clean-up all delete
+				// the henchman; stop here as a safety net even if OnDelete
+				// never gets a chance to run first.
+				if ( bc == null || henchman.Deleted || !henchman.Alive || !bc.Controlled || !IsHiredHenchman( henchman ) )
+				{
+					StopBandageTimer( henchman );
+					return;
+				}
+
+				BandageMySelf( henchman );
+			}
+		}
+
 		private static DateTime GetNextMorale( Mobile m )
 		{
 			if ( m is HenchmanFighter ){ return ((HenchmanFighter)m).NextMorale; }
@@ -467,8 +538,8 @@ namespace Server.Misc
 			if ( next == DateTime.MaxValue )
 				return;
 
-			// Bandaging is part of this real-time morale beat now.
-			BandageMySelf( m );
+			// Bandaging now runs on its own ten-second per-henchman timer;
+			// this clock only settles paid time and keeps loyalty pinned.
 			bc.Loyalty = 100;
 
 			// Rest locations follow the same rules as the summon check: the
@@ -511,6 +582,7 @@ namespace Server.Misc
 			// The henchman stays around for two seconds so the client can hear
 			// the departure line; do not let another tick clock it out twice.
 			SetNextMorale( from, DateTime.MaxValue );
+			StopBandageTimer( from );
 
 			bool monster = ( from is HenchmanMonster );
 
@@ -637,8 +709,6 @@ namespace Server.Misc
 					else if ( m is HenchmanMonster ){ ((HenchmanMonster)m).Healing = healing; }
 					else if ( m is HenchmanWizard ){ ((HenchmanWizard)m).Healing = healing; }
 				}
-				if ( m.Stam < m.StamMax ){ m.Stam = m.Stam + (int)(m.StamMax / 40); }
-				if ( m.Mana < m.ManaMax ){ m.Mana = m.Mana + (int)(m.ManaMax / 20); }
 			}
 		}
 
@@ -724,6 +794,8 @@ namespace Server.Misc
 
 		public static void OnDead( Mobile from )
 		{
+			StopBandageTimer( from );
+
 			// Put the henchman's equipment back on the deed before the base
 			// death handling moves it to the (soon deleted) corpse.
 			StashGear( from );

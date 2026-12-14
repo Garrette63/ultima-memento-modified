@@ -364,6 +364,7 @@ namespace Server.Items
 				this.HenchSerial = friend.Serial;
 				HenchmanFunctions.EnsureHenchClock();
 				friend.MoveToWorld( loc, map );
+				HenchmanFunctions.StartBandageTimer( friend );
 				this.LootType = LootType.Blessed;
 				this.Visible = false;
 
