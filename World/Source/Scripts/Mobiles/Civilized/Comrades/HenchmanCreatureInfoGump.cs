@@ -48,8 +48,6 @@ namespace Server.Gumps
 
 			AddButton( 667, 12, 4017, 4017, 0, GumpButtonType.Reply, 0 );
 
-			int BandageSpeedMilliseconds = BandageContext.HealTimer( henchman, henchman );
-
 			BaseWeapon weapon = henchman.Weapon as BaseWeapon;
 			TimeSpan SwingSpeed = ( weapon == null ? TimeSpan.Zero : weapon.GetDelay( henchman ) );
 			if ( SwingSpeed > TimeSpan.FromSeconds( 100 ) ) { SwingSpeed = TimeSpan.FromSeconds( 100 ); }
@@ -81,9 +79,9 @@ namespace Server.Gumps
 
 			AddStatLine( 500, 615, 80, "Base Damage", string.Format( "{0} - {1}", damageMin, damageMax ), "Base damage range, scaled from the owner's stats.", color, colEF );
 			AddStatLine( 500, 615, 80, "Swing Speed", string.Format( "{0}s", new DateTime( SwingSpeed.Ticks ).ToString( "s.ff" ) ), "Duration between attacks", color, colEF );
-			AddStatLine( 500, 615, 80, "Bandage Speed", string.Format( "{0:0.0}s", new DateTime( TimeSpan.FromMilliseconds( BandageSpeedMilliseconds ).Ticks ).ToString( "s.ff" ) ), null, color, colEF );
 			AddStatLine( 500, 615, 80, "Bandages", string.Format( "{0}", henchman.Hunger ), "Bandages this henchman can use to heal themselves.", color, colEF );
 			AddStatLine( 500, 615, 80, "Time Remaining", string.Format( "{0} minutes", (int)( henchman.Fame / 5 ) ), "Approximate time before the henchman leaves.", color, colEF );
+			AddStatLine( 500, 615, 80, "Skill Level", string.Format( "{0:F1}", HenchmanFunctions.GetOwnerSkill( from ) ), "The owner's highest non-secondary skill, which seeds this henchman's skills.", color, colEF );
 		}
 
 		// Creature henchmen cannot wear gear, so the "+ N" part of a stat line is

@@ -607,7 +607,14 @@ namespace Server.Misc
 			{
 				int nHealing = (int)(m.Skills[SkillName.Healing].Value);
 
-				if ( (m.Hunger > 0) && (m.Hits < m.HitsMax) && (nHealing >= Utility.Random( 105 )) )
+				// A bandage is only worth spending when the henchman can act on
+				// the problem: below 60 skill a poisoned henchman has no cure
+				// branch, and a healthy one only needs patching when wounded.
+				// Poison is cured even at full health, so damage is no longer
+				// required for the attempt.
+				bool needsBandage = m.Poisoned ? ( nHealing >= 60 ) : ( m.Hits < m.HitsMax );
+
+				if ( (m.Hunger > 0) && needsBandage && (nHealing >= Utility.Random( 105 )) )
 				{
 					if ( m.Poisoned && nHealing >= 90 ){ m.CurePoison( m ); }
 					else if ( m.Poisoned && nHealing >= 80 && Utility.Random( 4 ) != 1 ){ m.CurePoison( m ); }

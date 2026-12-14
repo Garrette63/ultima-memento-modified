@@ -66,8 +66,6 @@ namespace Server.Gumps
 			int SDICap = 1000000;
 			if ( SDICap > MyServerSettings.SpellDamageIncreaseVsMonsters() && MyServerSettings.SpellDamageIncreaseVsMonsters() > 0 ) { SDICap = MyServerSettings.SpellDamageIncreaseVsMonsters(); }
 
-			int BandageSpeedMilliseconds = BandageContext.HealTimer( henchman, henchman );
-
 			BaseWeapon weapon = henchman.Weapon as BaseWeapon;
 			TimeSpan SwingSpeed = ( weapon == null ? TimeSpan.Zero : weapon.GetDelay( henchman ) );
 			if ( SwingSpeed > TimeSpan.FromSeconds( 100 ) ) { SwingSpeed = TimeSpan.FromSeconds( 100 ); }
@@ -108,11 +106,11 @@ namespace Server.Gumps
 			AddStatLine( 500, 615, 80, "Defend Chance", string.Format( "{0}/{1}%", AosAttributes.GetValue( henchman, AosAttribute.DefendChance ), 45 ), "Increases chance to dodge weapon attacks", color, colEF );
 			AddStatLine( 500, 615, 80, "Swing Speed", string.Format( "{0}s", new DateTime( SwingSpeed.Ticks ).ToString( "s.ff" ) ), "Duration between weapon attacks", color, colEF );
 			AddStatLine( 500, 615, 80, "Swing Speed +", string.Format( "{0}/{1}%", AosAttributes.GetValue( henchman, AosAttribute.WeaponSpeed ), 60 ), "Increases attack speed of weapon attacks", color, colEF );
-			AddStatLine( 500, 615, 80, "Bandage Speed", string.Format( "{0:0.0}s", new DateTime( TimeSpan.FromMilliseconds( BandageSpeedMilliseconds ).Ticks ).ToString( "s.ff" ) ), null, color, colEF );
 			AddStatLine( 500, 615, 80, "Damage Increase", string.Format( "{0}/{1}%", weaponDamage, 100 ), "Increases damage of weapon attacks", color, colEF );
 			AddStatLine( 500, 615, 80, "Reflect Damage", string.Format( "{0}/{1}%", AosAttributes.GetValue( henchman, AosAttribute.ReflectPhysical ), 100 ), "Percent of received physical damage that the attacker also receives", color, colEF );
 			AddStatLine( 500, 615, 80, "Fast Cast", string.Format( "{0}", AosAttributes.GetValue( henchman, AosAttribute.CastSpeed ) ), string.Format( "Cast Speed Increase: Pure Knights ({0}) / Otherwise ({1})", 4, 2 ), color, colEF );
 			AddStatLine( 500, 615, 80, "Cast Recovery", string.Format( "{0}", AosAttributes.GetValue( henchman, AosAttribute.CastRecovery ) ), null, color, colEF );
+			AddStatLine( 500, 615, 80, "Skill Level", string.Format( "{0:F1}", HenchmanFunctions.GetOwnerSkill( from ) ), "The owner's highest non-secondary skill, which seeds this henchman's skills.", color, colEF );
 		}
 
 		private static string GetResistanceTooltip()
