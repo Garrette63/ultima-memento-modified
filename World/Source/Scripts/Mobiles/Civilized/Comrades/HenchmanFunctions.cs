@@ -637,8 +637,9 @@ namespace Server.Misc
 				}
 			}
 
-			if ( !monster )
-				Server.Gumps.HenchmanCustomizeGump.CloseFor( from.ControlMaster );
+			// Creature henchmen can be customized too now, so close the
+			// customization panels for every class when the henchman leaves.
+			Server.Gumps.HenchmanCustomizeGump.CloseFor( from.ControlMaster );
 
 			Timer.DelayCall( TimeSpan.FromSeconds( 2.0 ), new TimerCallback( from.Delete ) );
 		}

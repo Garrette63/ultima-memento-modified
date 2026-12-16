@@ -259,6 +259,7 @@ namespace Server.Mobiles
 		public override void OnDelete()
 		{
 			HenchmanFunctions.StopBandageTimer( this );
+			Server.Gumps.HenchmanCustomizeGump.CloseFor( ControlMaster );
 			HenchmanFunctions.StampDeed( this );
 			HenchmanFunctions.ClearDeedSerial( this );
 			base.OnDelete();

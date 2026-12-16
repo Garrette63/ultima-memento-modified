@@ -13,7 +13,9 @@ namespace Server.Gumps
 	// resistances are shown as totals only and their damage comes from the
 	// stat-scaled BaseCreature range; every human row they cannot produce a value
 	// for keeps that panel's stat name and shows N/A instead of a number, so the
-	// rows both panels share stay aligned.
+	// rows both panels share stay aligned. Its Customize button opens the shared
+	// customization menu, which for a creature henchman lists only Name & Title
+	// and Chat Hue.
 	public class HenchmanCreatureInfoGump : Gump
 	{
 		// Tooltips name the source of each value, worded like the human henchman
@@ -35,6 +37,9 @@ namespace Server.Gumps
 		private const string UnavailableStatValue = "N/A";
 		private const string TooltipUnavailable = "Creature henchmen receive bonuses to attributes, resistances, and regeneration but cannot use equipment.";
 
+		private Mobile m_Henchman;
+		private Mobile m_From;
+
 		public HenchmanCreatureInfoGump( Mobile henchman, Mobile from ) : base( 50, 50 )
 		{
 			if ( henchman == null || henchman.Deleted || from == null )
@@ -45,6 +50,9 @@ namespace Server.Gumps
 			// shows the owner's current training (and the gump is the only path
 			// that opens this one).
 			HenchmanFunctions.RefreshFromOwner( henchman );
+
+			m_Henchman = henchman;
+			m_From = from;
 
 			int skillRegen = ( henchman is HenchmanMonster ? ((HenchmanMonster)henchman).SkillRegenBonus : 0 );
 
@@ -72,6 +80,12 @@ namespace Server.Gumps
 			AddHtml( 15, 15, 400, 20, @"<BODY><BASEFONT Color=" + color + ">" + name + "</BASEFONT></BODY>", (bool)false, (bool)false );
 
 			AddButton( 667, 12, 4017, 4017, 0, GumpButtonType.Reply, 0 );
+
+			// Same Customize entry as the human panel. The menu behind it only
+			// offers Name & Title and Chat Hue, the two options a creature
+			// henchman can use without a human body.
+			AddButton( 15, 38, 0xFA5, 0xFA7, 1, GumpButtonType.Reply, 0 );
+			AddHtml( 50, 40, 100, 18, @"<BODY><BASEFONT Color=" + color + ">Customize</BASEFONT></BODY>", false, false );
 
 			BaseWeapon weapon = henchman.Weapon as BaseWeapon;
 			TimeSpan SwingSpeed = ( weapon == null ? TimeSpan.Zero : weapon.GetDelay( henchman ) );
@@ -206,6 +220,18 @@ namespace Server.Gumps
 		{
 			if ( sender.Mobile != null )
 				sender.Mobile.SendSound( 0x4A );
+
+			if ( info.ButtonID == 1 && sender.Mobile != null && sender.Mobile == m_From && m_Henchman != null && !m_Henchman.Deleted
+				&& m_Henchman is HenchmanMonster )
+			{
+				BaseCreature henchman = m_Henchman as BaseCreature;
+
+				if ( henchman != null && henchman.ControlMaster == sender.Mobile )
+				{
+					sender.Mobile.CloseGump( typeof( HenchmanCreatureInfoGump ) );
+					sender.Mobile.SendGump( new HenchmanCustomizeGump( sender.Mobile, henchman ) );
+				}
+			}
 		}
 	}
 }

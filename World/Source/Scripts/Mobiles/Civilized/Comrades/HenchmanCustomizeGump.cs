@@ -28,11 +28,26 @@ namespace Server.Gumps
 			Resizable = false;
 		}
 
+		// The human henchmen get the whole appearance menu (hair, beard,
+		// gender, skin tone, mount). A creature henchman has a fixed body, so
+		// its menu only offers the two steps that work for any mobile: Name &
+		// Title and Chat Hue. The shared sub-gumps keep the human check, so a
+		// stale button ID can never open an appearance page for a creature.
+		protected bool IsHumanHenchman()
+		{
+			return m_Henchman is HenchmanFighter || m_Henchman is HenchmanArcher || m_Henchman is HenchmanWizard;
+		}
+
+		protected bool IsCreatureHenchman()
+		{
+			return m_Henchman is HenchmanMonster;
+		}
+
 		protected bool IsValid()
 		{
 			return m_From != null && !m_From.Deleted && m_Henchman != null && !m_Henchman.Deleted
 				&& m_Henchman.ControlMaster == m_From
-				&& ( m_Henchman is HenchmanFighter || m_Henchman is HenchmanArcher || m_Henchman is HenchmanWizard );
+				&& ( IsHumanHenchman() || IsCreatureHenchman() );
 		}
 
 		protected void CloseAll()
@@ -366,7 +381,11 @@ namespace Server.Gumps
 
 			// 340 tall: the seven options end at y=295 and the footer band starts
 			// at 310, so the panel no longer carries the removed CLOSE row's space.
-			RenderPanel( 370, 340, "HENCHMAN CUSTOMIZATION" );
+			// A creature henchman only gets the Name & Title and Chat Hue rows,
+			// so its panel stops right under them (190 tall, footer band at 160).
+			bool human = IsHumanHenchman();
+
+			RenderPanel( 370, human ? 340 : 190, "HENCHMAN CUSTOMIZATION" );
 
 			AddHtml( 20, 42, 340, 40, "<CENTER><BASEFONT COLOR=#E4E377>" + DisplayName( m_Henchman ) + "</BASEFONT></CENTER>", false, false );
 
@@ -376,29 +395,32 @@ namespace Server.Gumps
 			AddHtml( 55, y + 2, 280, 18, "<BASEFONT COLOR=#FFFFFF>Name & Title</BASEFONT>", false, false );
 			y += 30;
 
-			AddButton( 20, y, 0xFA5, 0xFA7, 2, GumpButtonType.Reply, 0 );
-			AddHtml( 55, y + 2, 280, 18, "<BASEFONT COLOR=#FFFFFF>Hair</BASEFONT>", false, false );
-			y += 30;
-
-			if ( !m_Henchman.Female )
+			if ( human )
 			{
-				AddButton( 20, y, 0xFA5, 0xFA7, 3, GumpButtonType.Reply, 0 );
-				AddHtml( 55, y + 2, 280, 18, "<BASEFONT COLOR=#FFFFFF>Beard</BASEFONT>", false, false );
+				AddButton( 20, y, 0xFA5, 0xFA7, 2, GumpButtonType.Reply, 0 );
+				AddHtml( 55, y + 2, 280, 18, "<BASEFONT COLOR=#FFFFFF>Hair</BASEFONT>", false, false );
+				y += 30;
+
+				if ( !m_Henchman.Female )
+				{
+					AddButton( 20, y, 0xFA5, 0xFA7, 3, GumpButtonType.Reply, 0 );
+					AddHtml( 55, y + 2, 280, 18, "<BASEFONT COLOR=#FFFFFF>Beard</BASEFONT>", false, false );
+					y += 30;
+				}
+
+				AddButton( 20, y, 0xFA5, 0xFA7, 4, GumpButtonType.Reply, 0 );
+				AddHtml( 55, y + 2, 280, 18, "<BASEFONT COLOR=#FFFFFF>Gender</BASEFONT>", false, false );
+				y += 30;
+
+				AddButton( 20, y, 0xFA5, 0xFA7, 5, GumpButtonType.Reply, 0 );
+				AddHtml( 55, y + 2, 280, 18, "<BASEFONT COLOR=#FFFFFF>Skin Tone</BASEFONT>", false, false );
+
+				y += 30;
+
+				AddButton( 20, y, 0xFA5, 0xFA7, 6, GumpButtonType.Reply, 0 );
+				AddHtml( 55, y + 2, 280, 18, "<BASEFONT COLOR=#FFFFFF>Mount</BASEFONT>", false, false );
 				y += 30;
 			}
-
-			AddButton( 20, y, 0xFA5, 0xFA7, 4, GumpButtonType.Reply, 0 );
-			AddHtml( 55, y + 2, 280, 18, "<BASEFONT COLOR=#FFFFFF>Gender</BASEFONT>", false, false );
-			y += 30;
-
-			AddButton( 20, y, 0xFA5, 0xFA7, 5, GumpButtonType.Reply, 0 );
-			AddHtml( 55, y + 2, 280, 18, "<BASEFONT COLOR=#FFFFFF>Skin Tone</BASEFONT>", false, false );
-
-			y += 30;
-
-			AddButton( 20, y, 0xFA5, 0xFA7, 6, GumpButtonType.Reply, 0 );
-			AddHtml( 55, y + 2, 280, 18, "<BASEFONT COLOR=#FFFFFF>Mount</BASEFONT>", false, false );
-			y += 30;
 
 			// Chat colour opens the same native hue picker the Knives chat
 			// colours menu uses (Server.HuePickers.HuePicker, art 0x1018).
@@ -417,6 +439,15 @@ namespace Server.Gumps
 			}
 
 			from.SendSound( 0x4A );
+
+			// Hair, Beard, Gender, Skin Tone and Mount only exist for the human
+			// henchmen; a creature henchman's menu only sends the Name & Title
+			// (1) and Chat Hue (7) rows, so anything else just re-sends it.
+			if ( !IsHumanHenchman() && info.ButtonID >= 2 && info.ButtonID <= 6 )
+			{
+				SendMain();
+				return;
+			}
 
 			switch ( info.ButtonID )
 			{
@@ -584,7 +615,12 @@ namespace Server.Gumps
 				}
 
 				SaveNameTitle( name, title );
-				ShowPaperdoll( m_From, m_Henchman );
+
+				// A creature henchman has no paperdoll window of its own, so
+				// only the human henchmen re-open theirs with the new name.
+				if ( IsHumanHenchman() )
+					ShowPaperdoll( m_From, m_Henchman );
+
 				from.SendSound( 0x248 );
 			}
 
@@ -596,7 +632,7 @@ namespace Server.Gumps
 	{
 		public HenchmanCustomizeHairGump( Mobile from, BaseCreature henchman ) : base( from, henchman )
 		{
-			if ( !IsValid() )
+			if ( !IsValid() || !IsHumanHenchman() )
 				return;
 
 			from.SendSound( 0x4A );
@@ -630,7 +666,7 @@ namespace Server.Gumps
 		{
 			Mobile from = sender.Mobile;
 
-			if ( from == null || from != m_From || !IsValid() )
+			if ( from == null || from != m_From || !IsValid() || !IsHumanHenchman() )
 			{
 				CloseAll();
 				return;
@@ -671,7 +707,7 @@ namespace Server.Gumps
 	{
 		public HenchmanCustomizeBeardGump( Mobile from, BaseCreature henchman ) : base( from, henchman )
 		{
-			if ( !IsValid() || m_Henchman.Female )
+			if ( !IsValid() || !IsHumanHenchman() || m_Henchman.Female )
 				return;
 
 			from.SendSound( 0x4A );
@@ -705,7 +741,7 @@ namespace Server.Gumps
 		{
 			Mobile from = sender.Mobile;
 
-			if ( from == null || from != m_From || !IsValid() || m_Henchman.Female )
+			if ( from == null || from != m_From || !IsValid() || !IsHumanHenchman() || m_Henchman.Female )
 			{
 				CloseAll();
 				return;
@@ -746,7 +782,7 @@ namespace Server.Gumps
 	{
 		public HenchmanCustomizeGenderGump( Mobile from, BaseCreature henchman ) : base( from, henchman )
 		{
-			if ( !IsValid() )
+			if ( !IsValid() || !IsHumanHenchman() )
 				return;
 
 			from.SendSound( 0x4A );
@@ -768,7 +804,7 @@ namespace Server.Gumps
 		{
 			Mobile from = sender.Mobile;
 
-			if ( from == null || from != m_From || !IsValid() )
+			if ( from == null || from != m_From || !IsValid() || !IsHumanHenchman() )
 			{
 				CloseAll();
 				return;
@@ -819,7 +855,7 @@ namespace Server.Gumps
 	{
 		public HenchmanCustomizeSkinGump( Mobile from, BaseCreature henchman ) : base( from, henchman )
 		{
-			if ( !IsValid() )
+			if ( !IsValid() || !IsHumanHenchman() )
 				return;
 
 			from.SendSound( 0x4A );
@@ -841,7 +877,7 @@ namespace Server.Gumps
 		{
 			Mobile from = sender.Mobile;
 
-			if ( from == null || from != m_From || !IsValid() )
+			if ( from == null || from != m_From || !IsValid() || !IsHumanHenchman() )
 			{
 				CloseAll();
 				return;
@@ -872,7 +908,7 @@ namespace Server.Gumps
 	{
 		public HenchmanCustomizeMountGump( Mobile from, BaseCreature henchman ) : base( from, henchman )
 		{
-			if ( !IsValid() )
+			if ( !IsValid() || !IsHumanHenchman() )
 				return;
 
 			from.SendSound( 0x4A );
@@ -907,7 +943,7 @@ namespace Server.Gumps
 		{
 			Mobile from = sender.Mobile;
 
-			if ( from == null || from != m_From || !IsValid() )
+			if ( from == null || from != m_From || !IsValid() || !IsHumanHenchman() )
 			{
 				CloseAll();
 				return;
