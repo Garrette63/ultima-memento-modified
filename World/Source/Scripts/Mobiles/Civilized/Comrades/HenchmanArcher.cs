@@ -183,23 +183,26 @@ namespace Server.Mobiles
 			return 70;
 		}
 
-		// Equipment hit point, stamina and mana bonuses are not part of the
-		// seeded creature maxima, so add them the same way PlayerMobile does.
-		// The current pools are clamped/re-armed whenever gear changes (see
-		// HenchmanFunctions.RefreshEquipmentPools).
+		// A henchman's pools are seeded at twice the matching stat
+		// (SetHits( nStr * 2 ) in ApplyOwnerStats), so the maxima follow the
+		// effective stat -- including gear-derived StatMods -- at the same
+		// 2:1 ratio, plus the AOS pool bonus. BaseCreature only adds a stat
+		// mod 1:1 to its seed, which gave gear Str/Dex/Int half the
+		// conversion the seed uses. The current pools are clamped/re-armed
+		// whenever gear changes (see HenchmanFunctions.RefreshEquipmentPools).
 		public override int HitsMax
 		{
-			get { return HenchmanFunctions.GetEquipmentPoolMax( this, AosAttribute.BonusHits, base.HitsMax ); }
+			get { return HenchmanFunctions.GetEquipmentPoolMax( this, AosAttribute.BonusHits, Str * 2 ); }
 		}
 
 		public override int StamMax
 		{
-			get { return HenchmanFunctions.GetEquipmentPoolMax( this, AosAttribute.BonusStam, base.StamMax ); }
+			get { return HenchmanFunctions.GetEquipmentPoolMax( this, AosAttribute.BonusStam, Dex * 2 ); }
 		}
 
 		public override int ManaMax
 		{
-			get { return HenchmanFunctions.GetEquipmentPoolMax( this, AosAttribute.BonusMana, base.ManaMax ); }
+			get { return HenchmanFunctions.GetEquipmentPoolMax( this, AosAttribute.BonusMana, Int * 2 ); }
 		}
 
 		// The base damage range is the equipped weapon's. Expose it through

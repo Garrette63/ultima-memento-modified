@@ -1032,11 +1032,13 @@ namespace Server.Misc
 				((HenchmanWizard)bc).RefreshFromOwner( nSkills, nStats );
 		}
 
-		// The seeded creature maxima (HitsMax/StamMax/ManaMax) do not include the
-		// AosAttributes pool bonuses, so the three human henchman classes add
-		// BonusHits/BonusStam/BonusMana to their own maxima through here. This
-		// mirrors PlayerMobile's formulas and keeps the result inside the same
-		// 1..65000 range BaseCreature uses for its seeded values.
+		// The three human henchman classes derive HitsMax/StamMax/ManaMax from
+		// their effective Str/Dex/Int at the 2:1 ratio ApplyOwnerStats seeds
+		// (SetHits( nStr * 2 ) etc.) and pass that stat-derived base in here,
+		// so gear Str/Dex/Int mods convert at 2:1 instead of BaseCreature's 1:1
+		// seed offset. This adds the AosAttributes pool bonus
+		// (BonusHits/BonusStam/BonusMana) the way PlayerMobile does and keeps
+		// the result inside the same 1..65000 range BaseCreature uses.
 		public static int GetEquipmentPoolMax( Mobile henchman, AosAttribute attribute, int baseValue )
 		{
 			int value = baseValue + AosAttributes.GetValue( henchman, attribute );
