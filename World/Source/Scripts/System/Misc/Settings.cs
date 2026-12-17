@@ -182,6 +182,21 @@ namespace Server
 			return value;
 		}
 
+		// Henchman hit point, stamina and mana pools scale from their attributes
+		// with the same S_PlayerLevelMod multiplier a player's pools use. The
+		// PlayerLevelMod helper above only applies that setting to PlayerMobile,
+		// so the henchman classes call this instead; the 0.5..3.0 clamp and the
+		// truncation match PlayerLevelMod exactly.
+		public static int HenchmanLevelMod( int value )
+		{
+			if ( MySettings.S_PlayerLevelMod > 3 ){ MySettings.S_PlayerLevelMod = 3.0; } else if ( MySettings.S_PlayerLevelMod < 0.5 ){ MySettings.S_PlayerLevelMod = 0.5; }
+
+			value = (int)( value * MySettings.S_PlayerLevelMod );
+				if ( value < 0 ){ value = 1; }
+
+			return value;
+		}
+
 		public static int WyrmBody()
 		{
 			if ( MySettings.S_WyrmBody != 723 && MySettings.S_WyrmBody != 12 && MySettings.S_WyrmBody != 59 ){ MySettings.S_WyrmBody = 723; }

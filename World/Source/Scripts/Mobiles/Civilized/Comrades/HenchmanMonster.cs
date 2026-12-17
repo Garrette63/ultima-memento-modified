@@ -134,9 +134,11 @@ namespace Server.Mobiles
 			SetDex( nDex );
 			SetInt( nInt );
 
-			SetHits( nStr*2 );
-			SetStam( nDex*2 );
-			SetMana( nInt*2 );
+			// The pools follow the shared S_PlayerLevelMod multiplier, the same
+			// one a player's hit point, stamina and mana pools use.
+			SetHits( MyServerSettings.HenchmanLevelMod( nStr ) );
+			SetStam( MyServerSettings.HenchmanLevelMod( nDex ) );
+			SetMana( MyServerSettings.HenchmanLevelMod( nInt ) );
 
 			SetDamage( (int)(nDamage/2), nDamage );
 

@@ -1034,10 +1034,10 @@ namespace Server.Misc
 		}
 
 		// The three human henchman classes derive HitsMax/StamMax/ManaMax from
-		// their effective Str/Dex/Int at the 2:1 ratio ApplyOwnerStats seeds
-		// (SetHits( nStr * 2 ) etc.) and pass that stat-derived base in here,
-		// so gear Str/Dex/Int mods convert at 2:1 instead of BaseCreature's 1:1
-		// seed offset. This adds the AosAttributes pool bonus
+		// their effective Str/Dex/Int through MyServerSettings.HenchmanLevelMod
+		// (the S_PlayerLevelMod multiplier players use) and pass that base in
+		// here, so gear Str/Dex/Int mods convert at that ratio instead of
+		// BaseCreature's 1:1 seed offset. This adds the AosAttributes pool bonus
 		// (BonusHits/BonusStam/BonusMana) the way PlayerMobile does and keeps
 		// the result inside the same 1..65000 range BaseCreature uses.
 		public static int GetEquipmentPoolMax( Mobile henchman, AosAttribute attribute, int baseValue )

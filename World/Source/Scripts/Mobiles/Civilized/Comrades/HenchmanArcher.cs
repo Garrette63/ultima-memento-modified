@@ -85,9 +85,11 @@ namespace Server.Mobiles
 			SetDex( nDex );
 			SetInt( nInt );
 
-			SetHits( nStr*2 );
-			SetStam( nDex*2 );
-			SetMana( nInt*2 );
+			// The pools follow the shared S_PlayerLevelMod multiplier, the same
+			// one a player's hit point, stamina and mana pools use.
+			SetHits( MyServerSettings.HenchmanLevelMod( nStr ) );
+			SetStam( MyServerSettings.HenchmanLevelMod( nDex ) );
+			SetMana( MyServerSettings.HenchmanLevelMod( nInt ) );
 
 			VirtualArmor = (int)(nStats / 5);
 
@@ -183,26 +185,27 @@ namespace Server.Mobiles
 			return 70;
 		}
 
-		// A henchman's pools are seeded at twice the matching stat
-		// (SetHits( nStr * 2 ) in ApplyOwnerStats), so the maxima follow the
-		// effective stat -- including gear-derived StatMods -- at the same
-		// 2:1 ratio, plus the AOS pool bonus. BaseCreature only adds a stat
-		// mod 1:1 to its seed, which gave gear Str/Dex/Int half the
-		// conversion the seed uses. The current pools are clamped/re-armed
-		// whenever gear changes (see HenchmanFunctions.RefreshEquipmentPools).
+		// A henchman's pools scale from the matching stat with the shared
+		// S_PlayerLevelMod multiplier (MyServerSettings.HenchmanLevelMod), the
+		// same setting a player's pools use, so the maxima follow the effective
+		// stat -- including gear-derived StatMods -- at that ratio, plus the AOS
+		// pool bonus. BaseCreature only adds a stat mod 1:1 to its seed, which
+		// would give gear Str/Dex/Int a different ratio than the seed uses. The
+		// current pools are clamped/re-armed whenever gear changes (see
+		// HenchmanFunctions.RefreshEquipmentPools).
 		public override int HitsMax
 		{
-			get { return HenchmanFunctions.GetEquipmentPoolMax( this, AosAttribute.BonusHits, Str * 2 ); }
+			get { return HenchmanFunctions.GetEquipmentPoolMax( this, AosAttribute.BonusHits, MyServerSettings.HenchmanLevelMod( Str ) ); }
 		}
 
 		public override int StamMax
 		{
-			get { return HenchmanFunctions.GetEquipmentPoolMax( this, AosAttribute.BonusStam, Dex * 2 ); }
+			get { return HenchmanFunctions.GetEquipmentPoolMax( this, AosAttribute.BonusStam, MyServerSettings.HenchmanLevelMod( Dex ) ); }
 		}
 
 		public override int ManaMax
 		{
-			get { return HenchmanFunctions.GetEquipmentPoolMax( this, AosAttribute.BonusMana, Int * 2 ); }
+			get { return HenchmanFunctions.GetEquipmentPoolMax( this, AosAttribute.BonusMana, MyServerSettings.HenchmanLevelMod( Int ) ); }
 		}
 
 		// The base damage range is the equipped weapon's. Expose it through

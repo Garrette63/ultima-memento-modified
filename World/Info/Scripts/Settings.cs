@@ -203,7 +203,7 @@ namespace Server
 	// it will be the flat fee every time. The minimum fee to join a guild is 200 gold.
 
 		public static int S_GuildJoinFee = 2000;
-		public static bool S_GuildIncrease = true;
+		public static bool S_GuildIncrease = false;
 
 	// This number is the maximum value a player character resistance can be, and it must be between 40 and 90.
 	// The system default is 70. If you set this to 60, then a player can only achieve a maximum of 60 in each of the
@@ -309,7 +309,7 @@ namespace Server
 	//   2 = two tiers higher, which levels the first three materials
 	// The result is clamped inside each family, so the base material never disappears entirely.
 
-		public static int S_LootMaterialBoost = 1;
+		public static int S_LootMaterialBoost = 2;
 
 	// The amount of minutes before you can take a bulletin board quest after finishing one.
 	// Set to 0 to remove the wait.
@@ -575,16 +575,16 @@ namespace Server
 	// to do commerce with, and only is applied if they are not rich merchants. Each restocking period, vendors will set their gold back to these
 	// default levels. As gameplay occurs, this value can increase for a vendor as you buy things from them, or pay for services they offer.
 
-		public static bool S_RichMerchants = true;
+		public static bool S_RichMerchants = false;
 		public static bool S_UseRemainingGold = false;
-		public static int S_MinMerchant = 1000;
-		public static int S_MaxMerchant = 2000;
+		public static int S_MinMerchant = 50000;
+		public static int S_MaxMerchant = 100000;
 
 	// If true, merchant gold will be scaled based on the facet they are on. This setting will entice players to sell to vendors beyond
 	// the default facet (Sosaria).
 	// WARNING: This will cause vendors to exceed the `S_MaxMerchant` setting
 
-		public static bool S_ScaleMerchantCoins = true;
+		public static bool S_ScaleMerchantCoins = false;
 		
 	// This setting is the percentage to decrease the prices of items that player characters sell to vendors. Zero disables this.
 
