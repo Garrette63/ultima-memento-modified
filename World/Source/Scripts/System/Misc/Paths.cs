@@ -314,11 +314,15 @@ namespace Server.Movement
 		private static bool m_IgnoreMovableImpassables;
 		private static bool m_IgnoreSpellFields;
 		private static bool m_RetainFlagsForEveryPass;
+		private static bool m_AvoidHenchmen;
 
 		public static bool AlwaysIgnoreDoors{ get{ return m_AlwaysIgnoreDoors; } set{ m_AlwaysIgnoreDoors = value; } }
 		public static bool RetainFlagsForEveryPass{ get{ return m_RetainFlagsForEveryPass; } set{ m_RetainFlagsForEveryPass = value; } }
 		public static bool IgnoreMovableImpassables{ get{ return m_IgnoreMovableImpassables; } set{ m_IgnoreMovableImpassables = value; } }
 		public static bool IgnoreSpellFields{ get{ return m_IgnoreSpellFields; } set{ m_IgnoreSpellFields = value; } }
+		// Set only while MovementPath/A* is searching for a hired henchman:
+		// same-owner hired henchmen count as impassable for that search (#363).
+		public static bool AvoidHenchmen{ get{ return m_AvoidHenchmen; } set{ m_AvoidHenchmen = value; } }
 
 		public static void Configure()
 		{
@@ -709,6 +713,9 @@ namespace Server.Movement
 				if ( m_Pools[i].Count > 0 )
 					m_Pools[i].Clear();
 			}
+
+			if ( moveIsOk && m_AvoidHenchmen && Server.Misc.HenchmanFunctions.HenchmanBlocksPathTile( m, map, xForward, yForward, newZ ) )
+				moveIsOk = false;
 
 			if ( !moveIsOk )
 				newZ = startZ;
@@ -1269,6 +1276,7 @@ namespace Server
 				MovementImpl.AlwaysIgnoreDoors = alwaysIgnoreDoors;
 				MovementImpl.IgnoreMovableImpassables = ignoreMovableImpassables;
 				MovementImpl.RetainFlagsForEveryPass = retainFlagsForEveryPass;
+				MovementImpl.AvoidHenchmen = true;
 				
 				PathAlgorithm alg = m_OverrideAlgorithm;
 
@@ -1292,6 +1300,7 @@ namespace Server
 				MovementImpl.AlwaysIgnoreDoors = false;
 				MovementImpl.IgnoreMovableImpassables = false;
 				MovementImpl.RetainFlagsForEveryPass = false;
+				MovementImpl.AvoidHenchmen = false;
 			}
 		}
 	}

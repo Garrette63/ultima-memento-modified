@@ -338,6 +338,41 @@ namespace Server.Misc
 			return bc.ControlOrder == OrderType.Attack && target != null && !target.Deleted && target.Alive && !target.IsDeadBondedPet && target.Map == bc.Map;
 		}
 
+		// Pathfinding side of the same rule (#363). MovementPath/A* ignores
+		// mobiles, so a route for a hired henchman would be planned straight
+		// through its partner's tile, refused at runtime by
+		// HenchmenBlockTiles, and the blocked-step fallback/repath could loop
+		// (seen with a door tile next to the partner). While MovementPath is
+		// searching (MovementImpl.AvoidHenchmen), the destination tile counts
+		// as impassable when another same-owner non-fighting hired henchman
+		// stands on it. The runtime block itself stays in
+		// BaseCreature.OnMoveOver.
+		public static bool HenchmanBlocksPathTile( Mobile mover, Map map, int x, int y, int z )
+		{
+			if ( map == null || !IsHiredHenchman( mover ) )
+				return false;
+
+			Sector sector = map.GetSector( x, y );
+
+			if ( sector == null )
+				return false;
+
+			List<Mobile> mobiles = sector.Mobiles;
+
+			for ( int i = 0; i < mobiles.Count; ++i )
+			{
+				Mobile occupant = mobiles[i];
+
+				if ( occupant.X != x || occupant.Y != y || Math.Abs( occupant.Z - z ) >= 16 )
+					continue;
+
+				if ( HenchmenBlockTiles( occupant, mover ) )
+					return true;
+			}
+
+			return false;
+		}
+
 		// How long the owner must have stood still before the formation rule
 		// runs - the same one-second "has not moved" test ArcherAI uses.
 		private static readonly TimeSpan m_StandStillDelay = TimeSpan.FromSeconds( 1.0 );
