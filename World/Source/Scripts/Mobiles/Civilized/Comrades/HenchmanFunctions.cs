@@ -62,7 +62,11 @@ namespace Server.Misc
 			}
 		}
 
-        public static void ReportStatus( Mobile henchman )
+        // The spoken "report" command: the henchman announces its bandages
+        // and paid time, then snaps onto its owner's exact tile when it has
+        // drifted away (see SnapToOwner). The speaker is passed in so only
+        // the owner's own command can move the henchman.
+        public static void ReportStatus( Mobile henchman, Mobile from )
         {
             string time = ((int)(henchman.Fame/5)).ToString();
             string bandages = henchman.Hunger.ToString();
@@ -70,6 +74,36 @@ namespace Server.Misc
                 henchman.Say("Have " + bandages + " bandages. Will stay for " + time + " minutes.");
             else
                 henchman.Say("I have " + bandages + " bandages. I will travel with thee for " + time + " minutes.");
+
+            SnapToOwner( henchman, from );
+        }
+
+        // Snaps a hired henchman onto its owner's exact location after the
+        // spoken "report" command. Only the henchman's owner can trigger it,
+        // and only while the henchman is alive on the owner's map. The move
+        // is skipped while the henchman is already within one tile of the
+        // owner on every axis (X, Y and Z), so a henchman standing at normal
+        // follow spacing, or a step above/below, is left where it is.
+        public static void SnapToOwner( Mobile henchman, Mobile from )
+        {
+            if ( henchman == null || from == null || henchman.Deleted || from.Deleted )
+                return;
+
+            if ( !IsHiredHenchman( henchman ) || !henchman.Alive )
+                return;
+
+            BaseCreature bc = henchman as BaseCreature;
+
+            if ( bc == null || bc.ControlMaster != from )
+                return;
+
+            if ( henchman.Map == null || henchman.Map == Map.Internal || henchman.Map != from.Map )
+                return;
+
+            if ( Math.Abs( henchman.X - from.X ) <= 1 && Math.Abs( henchman.Y - from.Y ) <= 1 && Math.Abs( henchman.Z - from.Z ) <= 1 )
+                return;
+
+            henchman.MoveToWorld( from.Location, from.Map );
         }
 
 		public static void DismountHenchman( Mobile from )

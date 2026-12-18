@@ -208,7 +208,7 @@ namespace Server.Mobiles
         {
             if (!e.Handled && Insensitive.Equals(e.Speech, "report"))
             {
-                HenchmanFunctions.ReportStatus(this);
+                HenchmanFunctions.ReportStatus(this, e.Mobile);
             }
             base.OnSpeech(e);
         }
