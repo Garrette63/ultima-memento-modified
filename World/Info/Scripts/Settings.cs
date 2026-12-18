@@ -767,7 +767,7 @@ namespace Server
 
 	// If true, then followers will not stack on top of each other but instead spread out a bit.
 
-		public static bool S_FriendsAvoidHeels = true;
+		public static bool S_FriendsAvoidHeels = false;
 
 	// If true, then followers will not only guard you when commanded, but guard the other
 	// followers in your group.
