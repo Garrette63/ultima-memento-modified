@@ -253,6 +253,20 @@ namespace Server.Misc
 			return m is HenchmanFighter || m is HenchmanArcher || m is HenchmanWizard || m is HenchmanMonster;
 		}
 
+		// The side a blocked hired henchman turns to when its step is refused
+		// (BaseAI.DoMoveImpl's blocked-step fallback): a fixed side per
+		// henchman instead of the 60/40 random roll every other mobile uses, so
+		// a follower stopped by its partner steps around to the same side each
+		// time instead of wiggling side to side. Serial parity gives the two
+		// henchmen opposite handedness. Everything else keeps the roll.
+		public static int BlockedStepOffset( Mobile m )
+		{
+			if ( m != null && IsHiredHenchman( m ) )
+				return ( ( m.Serial.Value & 1 ) == 0 ? 1 : -1 );
+
+			return ( Utility.RandomDouble() >= 0.6 ? 1 : -1 );
+		}
+
 		public static void MirrorWarMode( Mobile m )
 		{
 			if ( IsHiredHenchman( m ) )
@@ -278,6 +292,50 @@ namespace Server.Misc
 				|| ( bc.ControlOrder == OrderType.Attack && target != null && !target.Deleted && target.Alive && !target.IsDeadBondedPet && target.Map == bc.Map );
 
 			bc.Warmode = fighting || ( owner != null && !owner.Deleted && owner.Warmode );
+		}
+
+		// A hired henchman may not walk onto the tile another hired henchman of
+		// the same owner is standing on while neither is fighting: the mover's
+		// blocked-step handling then turns it aside instead of shoving through
+		// its partner. Both must be hired henchmen (fighter, archer, wizard or
+		// creature) of the same owner and alive, and neither may have a live
+		// combatant or a live Attack target. During a fight the ordinary shove
+		// rules stay in force so both can still reach the target, and the
+		// owner, other followers, summons and monsters are never blocked by
+		// this rule.
+		public static bool HenchmenBlockTiles( Mobile occupant, Mobile mover )
+		{
+			if ( !IsHiredHenchman( occupant ) || !IsHiredHenchman( mover ) )
+				return false;
+
+			BaseCreature guard = occupant as BaseCreature;
+			BaseCreature walker = mover as BaseCreature;
+
+			if ( guard == null || walker == null || guard.Deleted || walker.Deleted || !guard.Alive || !walker.Alive )
+				return false;
+
+			if ( guard.ControlMaster == null || guard.ControlMaster != walker.ControlMaster )
+				return false;
+
+			if ( IsFighting( guard ) || IsFighting( walker ) )
+				return false;
+
+			return true;
+		}
+
+		// "In combat" for the block above: a live combatant, or an Attack order
+		// with a live target - the same test SetWarMode uses for its war-mode
+		// decision.
+		private static bool IsFighting( BaseCreature bc )
+		{
+			Mobile foe = bc.Combatant;
+
+			if ( foe != null && !foe.Deleted && foe.Alive && !foe.IsDeadBondedPet && foe.Map == bc.Map )
+				return true;
+
+			Mobile target = bc.ControlTarget;
+
+			return bc.ControlOrder == OrderType.Attack && target != null && !target.Deleted && target.Alive && !target.IsDeadBondedPet && target.Map == bc.Map;
 		}
 
 		// How long the owner must have stood still before the formation rule

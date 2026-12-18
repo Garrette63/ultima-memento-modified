@@ -7193,6 +7193,13 @@ namespace Server.Mobiles
 			if ( m is BaseCreature && !((BaseCreature)m).Controlled )
 				return ( !Alive || !m.Alive || IsDeadBondedPet || m.IsDeadBondedPet ) || ( Hidden && m.AccessLevel > AccessLevel.Player );
 
+			// A same-owner hired henchman standing on this tile blocks the
+			// step while neither of the pair is fighting; the mover's
+			// blocked-step fallback then turns it aside instead of shoving
+			// through its partner.
+			if ( Server.Misc.HenchmanFunctions.HenchmenBlockTiles( this, m ) )
+				return false;
+
 			return base.OnMoveOver( m );
 		}
 

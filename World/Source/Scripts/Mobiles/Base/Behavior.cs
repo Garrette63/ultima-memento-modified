@@ -7958,7 +7958,11 @@ namespace Server.Mobiles
 
 				if( blocked )
 				{
-					int offset = (Utility.RandomDouble() >= 0.6 ? 1 : -1);
+					// Hired henchmen always turn to the same side (serial parity)
+					// so a follower blocked by its partner steps around it
+					// consistently instead of wiggling from side to side; every
+					// other mobile keeps the 60/40 random turn.
+					int offset = Server.Misc.HenchmanFunctions.BlockedStepOffset( m_Mobile );
 
 					for( int i = 0; i < 2; ++i )
 					{
