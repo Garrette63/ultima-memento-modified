@@ -7828,6 +7828,15 @@ namespace Server.Mobiles
 			else if( !CheckMove() )
 				return MoveResult.BadState;
 
+			// Human henchmen animate at the speed the player is moving at:
+			// walking when the player walks on foot, running on foot against
+			// the middle speed, and running everywhere at mounted-run speed.
+			// The helper reads the owner's mount and run flags, so every AI
+			// step - Guard/Follow/Come, combat, fleeing, paths and the escort
+			// side step - gets the same animation for the whole party.
+			if ( Server.Misc.HenchmanFunctions.UsesRunAnimation( m_Mobile ) )
+				d = d | Direction.Running;
+
 			// This makes them always move one step, never any direction changes
 			m_Mobile.Direction = d;
 

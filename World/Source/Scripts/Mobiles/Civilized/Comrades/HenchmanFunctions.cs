@@ -196,6 +196,55 @@ namespace Server.Misc
 		}
 
 
+		// The human henchmen are the fighter, archer and wizard. The creature
+		// henchman (HenchmanMonster) is a beast and keeps the animation rules
+		// every other pet uses.
+		public static bool IsHumanHenchman( Mobile m )
+		{
+			return m is HenchmanFighter || m is HenchmanArcher || m is HenchmanWizard;
+		}
+
+		// The three speeds a player can move at and the animation a human
+		// henchman uses for each:
+		//   slowest - walking on foot:            walk, mounted or on foot
+		//   middle  - running on foot or mounted walking:
+		//                                        run on foot, walk mounted
+		//   fastest - running mounted:            run, mounted or on foot
+		// A player on foot can reach the mounted speeds without a horse: Boots
+		// of Hermes, Sprinters Sandals, a monster race's Hiking Boots and the
+		// speed spells all mark the player through FastPlayer, the same test
+		// PlayerMobile.ComputeMovementSpeed uses to hand out the mounted step
+		// times (and that AnimalTrainer.IsBeingFast uses to mount henchmen),
+		// so those count as mounted speed here too.
+		// The owner's Direction carries Direction.Running on run steps (the
+		// same flag ComputeMovementSpeed reads) and the mounted-speed flag is
+		// Mounted or FastPlayer, so the two pick the tier: 0 slowest, 1
+		// middle, 2 fastest. True means the henchman's step should carry
+		// Direction.Running so clients play the run animation.
+		public static bool UsesRunAnimation( Mobile henchman )
+		{
+			if ( !IsHumanHenchman( henchman ) )
+				return false;
+
+			BaseCreature bc = henchman as BaseCreature;
+			Mobile owner = ( bc == null ? null : bc.ControlMaster );
+
+			if ( owner == null || owner.Deleted )
+				return false;
+
+			bool mountedSpeed = owner.Mounted || FastPlayer.IsActive( owner );
+
+			int speed = ( mountedSpeed ? 1 : 0 ) + ( ( ( owner.Direction & Direction.Running ) != 0 ) ? 1 : 0 );
+
+			if ( speed == 2 )
+				return true;
+
+			if ( speed == 1 )
+				return !henchman.Mounted;
+
+			return false;
+		}
+
 		// The hired henchmen follow their owner's war-mode stance. They are also
 		// always in war mode while they have a live combat target, even when the
 		// owner is at peace.
