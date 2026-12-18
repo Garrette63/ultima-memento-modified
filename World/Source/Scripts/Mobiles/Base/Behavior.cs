@@ -7960,9 +7960,12 @@ namespace Server.Mobiles
 				{
 					// Hired henchmen always turn to the same side (serial parity)
 					// so a follower blocked by its partner steps around it
-					// consistently instead of wiggling from side to side; every
-					// other mobile keeps the 60/40 random turn.
-					int offset = Server.Misc.HenchmanFunctions.BlockedStepOffset( m_Mobile );
+					// consistently instead of wiggling from side to side; in an
+					// escort the passable 45-degree side closer to the follow
+					// target is preferred so a wall-side turn does not bounce
+					// between the two lanes of a narrow hallway. Every other
+					// mobile keeps the 60/40 random turn.
+					int offset = Server.Misc.HenchmanFunctions.BlockedStepOffset( m_Mobile, d );
 
 					for( int i = 0; i < 2; ++i )
 					{

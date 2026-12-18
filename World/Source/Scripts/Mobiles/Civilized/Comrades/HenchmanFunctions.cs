@@ -259,12 +259,68 @@ namespace Server.Misc
 		// a follower stopped by its partner steps around to the same side each
 		// time instead of wiggling side to side. Serial parity gives the two
 		// henchmen opposite handedness. Everything else keeps the roll.
-		public static int BlockedStepOffset( Mobile m )
+		// While following/guarding/coming an owner without combat, the two 45
+		// degree turns are first checked for passability and the passable one
+		// closer to the follow target wins; this stops a wall-side fixed turn
+		// from repeatedly kicking a follower into the adjacent walled lane and
+		// the path detour bringing it back (the two-wide hallway zigzag). Ties
+		// or blocked sides fall back to the serial side.
+		public static int BlockedStepOffset( Mobile m, Direction d )
 		{
-			if ( m != null && IsHiredHenchman( m ) )
-				return ( ( m.Serial.Value & 1 ) == 0 ? 1 : -1 );
+			if ( m == null || !IsHiredHenchman( m ) )
+				return ( Utility.RandomDouble() >= 0.6 ? 1 : -1 );
 
-			return ( Utility.RandomDouble() >= 0.6 ? 1 : -1 );
+			int side = ( ( m.Serial.Value & 1 ) == 0 ? 1 : -1 );
+
+			BaseCreature bc = m as BaseCreature;
+
+			if ( bc == null || IsFighting( bc ) )
+				return side;
+
+			if ( bc.ControlOrder != OrderType.Guard && bc.ControlOrder != OrderType.Follow && bc.ControlOrder != OrderType.Come )
+				return side;
+
+			Mobile goal = ( bc.ControlOrder == OrderType.Follow && bc.ControlTarget != null ) ? bc.ControlTarget : bc.ControlMaster;
+
+			if ( goal == null || goal.Deleted || goal.Map != bc.Map )
+				return side;
+
+			Direction dd = d & Direction.Mask;
+			Direction clockwise = (Direction)( ( (int)dd + 1 ) & 7 );
+			Direction counter = (Direction)( ( (int)dd + 7 ) & 7 );
+
+			int x1 = m.X, y1 = m.Y, z1 = m.Z;
+			Server.Movement.Movement.Offset( clockwise, ref x1, ref y1 );
+			bool cwOk = m.CheckMovement( clockwise, out z1 ) && !HenchmanBlocksPathTile( m, m.Map, x1, y1, z1 );
+
+			int x2 = m.X, y2 = m.Y, z2 = m.Z;
+			Server.Movement.Movement.Offset( counter, ref x2, ref y2 );
+			bool ccwOk = m.CheckMovement( counter, out z2 ) && !HenchmanBlocksPathTile( m, m.Map, x2, y2, z2 );
+
+			if ( cwOk && ccwOk )
+			{
+				int gx = goal.X, gy = goal.Y;
+				int dx1 = x1 - gx, dy1 = y1 - gy;
+				int dx2 = x2 - gx, dy2 = y2 - gy;
+				int dist1 = dx1 * dx1 + dy1 * dy1;
+				int dist2 = dx2 * dx2 + dy2 * dy2;
+
+				if ( dist1 < dist2 )
+					return 1;
+
+				if ( dist2 < dist1 )
+					return -1;
+
+				return side;
+			}
+
+			if ( cwOk )
+				return 1;
+
+			if ( ccwOk )
+				return -1;
+
+			return side;
 		}
 
 		public static void MirrorWarMode( Mobile m )
