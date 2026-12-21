@@ -482,7 +482,11 @@ namespace Server
 
 			ItemID = 0x081C;
             Weight = 1.0;
-            Name = "Codex of Ultimate Wisdom";
+            // Keep a stored or player-chosen name; only restore the class default
+            // when the save had none (Item.Deserialize -> SyncName has already
+            // filled the tiledata label and flagged NameWasSynced by now).
+            if ( string.IsNullOrEmpty( Name ) || NameWasSynced )
+                Name = "Codex of Ultimate Wisdom";
             LootType = LootType.Blessed;
         }
     }

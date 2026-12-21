@@ -143,7 +143,11 @@ namespace Server.Items
 					break;
 				}
 			}
-			Name = "ninja belt";
+			// Keep a stored or player-chosen name; only restore the class default
+			// when the save had none (Item.Deserialize -> SyncName has already
+			// filled the tiledata label and flagged NameWasSynced by now).
+			if ( string.IsNullOrEmpty( Name ) || NameWasSynced )
+				Name = "ninja belt";
 		}
 	}
 }

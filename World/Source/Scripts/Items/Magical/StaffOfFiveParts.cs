@@ -39,6 +39,12 @@ namespace Server.Items
 		[Constructable]
 		public StaffFiveParts( Mobile from, int magic )
 		{
+			// The template name must exist on the empty (from == null) instance
+			// that Arty.setArtifact and TransmogrifyCatalog build with
+			// Activator.CreateInstance; otherwise setArtifact writes a null name
+			// over a worn staff and clears it.
+			Name = "Staff of Ultimate Power";
+
 			if ( from != null && magic > 0 )
 			{
 				StaffMagic = magic;
@@ -49,7 +55,6 @@ namespace Server.Items
 				if ( magic == 2 ){ StaffName = StaffOwner.Name + " the Elementalist"; }
 				EngravedText = StaffName;
 
-				Name = "Staff of Ultimate Power";
 				Hue = 0x491;
 					if ( StaffMagic > 0 ){ this.Hue = 0x96C; } 
 

@@ -49,7 +49,11 @@ namespace Server.Items
 			if ( version < 1 )
 				Resource = CraftResource.BrittleSkeletal;
 
-			Name = "bone gauntlets";
+			// Keep a stored or player-chosen name; only restore the class default
+			// when the save had none (Item.Deserialize -> SyncName has already
+			// filled the tiledata label and flagged NameWasSynced by now).
+			if ( string.IsNullOrEmpty( Name ) || NameWasSynced )
+				Name = "bone gauntlets";
 		}
 	}
 }
