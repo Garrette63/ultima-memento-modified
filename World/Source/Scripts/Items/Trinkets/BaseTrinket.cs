@@ -224,9 +224,17 @@ namespace Server.Items
 
 		public int GemItemID()
 		{
+			return GemItemID( Layer, m_GemType );
+		}
+
+		// The art a gem jewellery piece uses for a given slot and gem. One art
+		// every five graphic numbers, one block per gem type; the catalogue uses
+		// this to offer every gem look for the slot instead of only the default.
+		public static int GemItemID( Layer layer, GemType gemType )
+		{
 			int id = 26413;
 
-			switch ( Layer )
+			switch ( layer )
 			{
 				case Layer.Helm: id += 1; break;
 				case Layer.Earrings: id += 2; break;
@@ -234,7 +242,7 @@ namespace Server.Items
 				case Layer.Ring: id += 4; break;
 			}
 
-			return ( id += (int)GemType*5 );
+			return ( id += (int)gemType*5 );
 		}
 
 		public override void OnAfterDuped( Item newItem )

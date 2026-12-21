@@ -521,7 +521,7 @@ namespace Server.Items
 			{
 				DismissPreview( from );
 
-				from.SendMessage( "You can only change armor, clothing or weapons you are wearing or carrying." );
+				from.SendMessage( "You can only change equipment you are wearing or carrying." );
 				return;
 			}
 

@@ -191,11 +191,36 @@ namespace Server.Items
 
 		// What the transmogrifier will accept as a target. Shields are armor and are
 		// therefore covered by BaseArmor; weapons are now accepted too, but their
-		// options are restricted to weapons of the same skill above.
+		// options are restricted to weapons of the same skill above. Trinkets whose
+		// art is really clothing or jewellery - sashes, belts, loincloths, circlets
+		// and necklaces - sit on ordinary equipment slots and are accepted as well;
+		// the trinket slot itself and hand-held trinkets stay out.
 		public static bool CanReshape( Item item )
 		{
-			return item != null && !item.Deleted
-				&& ( item is BaseArmor || item is BaseClothing || item is BaseWeapon );
+			if ( item == null || item.Deleted )
+				return false;
+
+			if ( item is BaseArmor || item is BaseClothing || item is BaseWeapon )
+				return true;
+
+			return item is BaseTrinket && IsReshapableTrinketLayer( item.Layer );
+		}
+
+		// The non-trinket slots that clothing and jewellery trinkets occupy. Each
+		// of these already has ordinary armour or clothing appearances in the
+		// catalogue, so the trinket can be reshaped into looks for its own slot.
+		private static bool IsReshapableTrinketLayer( Layer layer )
+		{
+			switch ( layer )
+			{
+				case Layer.Helm:
+				case Layer.Neck:
+				case Layer.Waist:
+				case Layer.MiddleTorso:
+					return true;
+			}
+
+			return false;
 		}
 
 		private static bool IsHandSlot( Layer layer )
@@ -325,31 +350,17 @@ namespace Server.Items
 					int hitSound = weapon != null ? weapon.HitSound : 0;
 					int missSound = weapon != null ? weapon.MissSound : 0;
 
-					string key = ( (int)layer ) + ":" + made.ItemID;
+					Register( table, seen, layer, made.ItemID, DisplayName( made, t ), t, hasWeaponSkill, weaponSkill, hitSound, missSound );
 
-					TransmogrifyOption existing;
+					// Gem jewellery shares one family of arts (a necklace, circlet,
+					// ring, bracelet or earrings for every gem type), but every class
+					// only constructs with the plain default gem. Add the rest of the
+					// family here so a gorget can be reshaped into any necklace look
+					// and a helmet into any circlet look.
+					BaseTrinket trinket = made as BaseTrinket;
 
-					if ( seen.TryGetValue( key, out existing ) )
-					{
-						// The same art can come from a gift/artifact wrapper or from a
-						// second class; merge its family, weapon skill and voice into the
-						// entry already in the table.
-						existing.AddSource( t, hasWeaponSkill, weaponSkill, hitSound, missSound );
-						continue;
-					}
-
-					List<TransmogrifyOption> list;
-
-					if ( !table.TryGetValue( layer, out list ) )
-					{
-						list = new List<TransmogrifyOption>();
-						table[layer] = list;
-					}
-
-					TransmogrifyOption option = new TransmogrifyOption( made.ItemID, 0, DisplayName( made, t ), t.Name, layer, t, hasWeaponSkill, weaponSkill, hitSound, missSound );
-
-					seen[key] = option;
-					list.Add( option );
+					if ( trinket != null && trinket.Catalog == Catalogs.Jewelry && IsGemJewelryLayer( layer ) )
+						RegisterGemVariants( table, seen, layer, t );
 				}
 				catch
 				{
@@ -368,7 +379,14 @@ namespace Server.Items
 			{
 				list.Sort( delegate( TransmogrifyOption a, TransmogrifyOption b )
 				{
-					return string.Compare( a.Name, b.Name, StringComparison.OrdinalIgnoreCase );
+					int byName = string.Compare( a.Name, b.Name, StringComparison.OrdinalIgnoreCase );
+
+					if ( byName != 0 )
+						return byName;
+
+					// Gem families share one base name ("Necklace", "Circlet"), so
+					// break the tie on the art to keep the gem order stable.
+					return a.ItemID.CompareTo( b.ItemID );
 				} );
 			}
 
@@ -381,6 +399,78 @@ namespace Server.Items
 				total, table.Count, assemblies.Count, assemblies.Count == 1 ? "y" : "ies" );
 
 			return table;
+		}
+
+		// Adds one appearance to the table, or merges its family, weapon skill and
+		// voice into the existing entry when another class already supplied the
+		// same art for the same slot.
+		private static void Register( Dictionary<Layer, List<TransmogrifyOption>> table, Dictionary<string, TransmogrifyOption> seen,
+			Layer layer, int itemID, string name, Type sourceType, bool hasWeaponSkill, SkillName weaponSkill, int hitSound, int missSound )
+		{
+			string key = ( (int)layer ) + ":" + itemID;
+
+			TransmogrifyOption existing;
+
+			if ( seen.TryGetValue( key, out existing ) )
+			{
+				// The same art can come from a gift/artifact wrapper or from a
+				// second class; merge its family, weapon skill and voice into the
+				// entry already in the table.
+				existing.AddSource( sourceType, hasWeaponSkill, weaponSkill, hitSound, missSound );
+				return;
+			}
+
+			List<TransmogrifyOption> list;
+
+			if ( !table.TryGetValue( layer, out list ) )
+			{
+				list = new List<TransmogrifyOption>();
+				table[layer] = list;
+			}
+
+			TransmogrifyOption option = new TransmogrifyOption( itemID, 0, name, sourceType.Name, layer, sourceType, hasWeaponSkill, weaponSkill, hitSound, missSound );
+
+			seen[key] = option;
+			list.Add( option );
+		}
+
+		// A constructed gem jewellery class only carries the default gem art, so
+		// the catalogue would otherwise know just one necklace (or circlet, ring,
+		// bracelet, earrings) shape per slot. The whole gem family is registered
+		// here from the slot's gem art sequence.
+		private static void RegisterGemVariants( Dictionary<Layer, List<TransmogrifyOption>> table, Dictionary<string, TransmogrifyOption> seen,
+			Layer layer, Type sourceType )
+		{
+			for ( int g = (int)GemType.None; g <= (int)GemType.Pearl; g++ )
+			{
+				int art = BaseTrinket.GemItemID( layer, (GemType)g );
+
+				if ( art <= 0 || IsExcludedAppearance( art ) )
+					continue;
+
+				// An art with no tiledata entry is not a shape a player could wear.
+				string name = BaseName( art );
+
+				if ( string.IsNullOrEmpty( name ) )
+					continue;
+
+				Register( table, seen, layer, art, name, sourceType, false, SkillName.Swords, 0, 0 );
+			}
+		}
+
+		private static bool IsGemJewelryLayer( Layer layer )
+		{
+			switch ( layer )
+			{
+				case Layer.Helm:
+				case Layer.Earrings:
+				case Layer.Neck:
+				case Layer.Bracelet:
+				case Layer.Ring:
+					return true;
+			}
+
+			return false;
 		}
 
 		private static void AddAssembly( List<Assembly> list, Assembly asm )

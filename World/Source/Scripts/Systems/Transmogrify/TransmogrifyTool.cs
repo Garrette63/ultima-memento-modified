@@ -104,7 +104,7 @@ namespace Server.Items
 				return;
 			}
 
-			from.SendMessage( "Target the armor, clothing, or weapon whose appearance you wish to change." );
+			from.SendMessage( "Target the armor, clothing, weapon, or trinket whose appearance you wish to change." );
 			from.Target = new ChooseTarget( this );
 		}
 
@@ -126,13 +126,13 @@ namespace Server.Items
 
 				if ( item == null || item.Deleted || !TransmogrifyCatalog.CanReshape( item ) )
 				{
-					from.SendMessage( "That is not armor, clothing, or a weapon." );
+					from.SendMessage( "That item cannot be reshaped." );
 					return;
 				}
 
 				if ( !TransmogrifyTool.CanReach( from, item ) )
 				{
-					from.SendMessage( "You can only change armor, clothing or weapons you are wearing or carrying." );
+					from.SendMessage( "You can only change equipment you are wearing or carrying." );
 					return;
 				}
 
