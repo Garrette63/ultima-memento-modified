@@ -672,6 +672,8 @@ namespace Server.Items
 				from.Delta( MobileDelta.Armor ); // Tell them armor rating has changed
 			}
 			base.OnAdded( parent );
+
+			TransmogrifyRegistry.SyncAppearance( this );
 		}
 
 		public virtual double ScaleArmorByDurability( double armor )
@@ -1200,7 +1202,15 @@ namespace Server.Items
 				}
 			}
 
-			return base.CanEquip( from );
+			if ( base.CanEquip( from ) )
+				return true;
+
+			// The only way base.CanEquip fails at this point is an occupied slot.
+			// If the piece in it is transmog-hidden, explain why it cannot be seen
+			// or replaced.
+			TransmogrifyRegistry.NotifyEquipBlocked( from, this );
+
+			return false;
 		}
 
 		public override bool CheckPropertyConfliction( Mobile m )
@@ -1269,6 +1279,16 @@ namespace Server.Items
 			}
 
 			base.OnRemoved( parent );
+
+			TransmogrifyRegistry.SyncAppearance( this, parent is Mobile );
+		}
+
+		public override void OnItemLifted( Mobile from, Item item )
+		{
+			base.OnItemLifted( from, item );
+
+			if ( item == this )
+				TransmogrifyRegistry.NotifyLifted( from, item );
 		}
 
 		public virtual int OnHit( BaseWeapon weapon, int damageTaken )

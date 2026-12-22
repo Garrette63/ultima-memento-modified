@@ -652,6 +652,9 @@ namespace Server.Items
 						TransmogrifyTool.SetAppearance( m_Item, originalArt );
 					}
 
+					if ( m_Item.Parent is Mobile )
+						((Mobile) m_Item.Parent).ProcessClothing();
+
 					// The restored name (if any) is part of the tooltip, so re-send it.
 					VendorValue.RefreshTooltip( from, m_Item );
 
@@ -706,7 +709,25 @@ namespace Server.Items
 				// and a weapon takes the hit/miss sounds of the shape it now wears.
 				// A rename on its own leaves the art and voice exactly as they are.
 				if ( pick != null )
-					TransmogrifyTool.SetAppearance( m_Item, pick );
+				{
+					if ( TransmogrifyCatalog.IsHiddenAppearance( pick ) )
+					{
+						// Hidden only applies while worn: SetHidden stores the
+						// visible art and puts the nodraw tile on the item solely
+						// when it is equipped.
+						TransmogrifyRegistry.SetHidden( m_Item, true );
+					}
+					else
+					{
+						TransmogrifyTool.SetAppearance( m_Item, pick );
+						TransmogrifyRegistry.SetHidden( m_Item, false );
+					}
+
+					// Re-run the clothing-mod layering pass so a hidden/visible
+					// outer garment shows or covers the layers beneath it right away.
+					if ( m_Item.Parent is Mobile )
+						((Mobile) m_Item.Parent).ProcessClothing();
+				}
 
 				// Only a name the player actually set through Rename is written; an
 				// untouched CURRENT keeps a long or implicit name exactly as it was.
@@ -746,7 +767,7 @@ namespace Server.Items
 					m_Scroll.Delete();
 
 				from.SendMessage( pick != null
-					? "The appearance has been changed to " + pick.Name + "."
+					? ( TransmogrifyCatalog.IsHiddenAppearance( pick ) ? "The item's appearance is now hidden." : "The appearance has been changed to " + pick.Name + "." )
 					: "The item's name has been changed." );
 				return;
 			}

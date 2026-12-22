@@ -54,6 +54,17 @@ namespace Server.Items
 			// and stats but is left out of the loot-tier display (no tier line, no
 			// combined rank line, no tier name tint, no tier label hue).
 			public bool TierHidden;
+
+			// The item was given the "Hidden" appearance: while it is worn its art
+			// is the nodraw tile so the paperdoll and character sprite draw nothing.
+			// The row's ItemID still holds the original art so Revert can restore it.
+			public bool Hidden;
+
+			// The art the item shows when it is not being worn (the appearance it
+			// had when Hidden was chosen). Worn hidden items wear the nodraw tile;
+			// carried, dragged and ground items wear this art so they remain normal
+			// manipulable objects. 0 on rows that predate it (falls back to ItemID).
+			public int ShownItemID;
 		}
 
 		private static readonly Dictionary<int, Original> m_Table = new Dictionary<int, Original>();
@@ -392,6 +403,200 @@ namespace Server.Items
 			}
 		}
 
+		// True when the item's appearance was set to the Hidden look.
+		// The art itself lives in ItemID while worn; this flag records the choice so
+		// the hover notice, the equip refusal and Revert all see it.
+		public static bool IsHidden( Item item )
+		{
+			if ( item == null || item.Deleted )
+				return false;
+
+			Original original;
+
+			return m_Table.TryGetValue( item.Serial.Value, out original ) && original.Hidden;
+		}
+
+		// The art the item shows when it is not worn: its current visible art, or
+		// GraphicID when the clothing-mod system has swapped ItemID for a placeholder.
+		private static int VisibleArt( Item item )
+		{
+			if ( item == null )
+				return 0;
+
+			int art = item.ItemID;
+
+			if ( TransmogrifyCatalog.IsHiddenArt( art ) || Item.isModded( item ) )
+				art = item.GraphicID;
+
+			if ( TransmogrifyCatalog.IsHiddenArt( art ) )
+				art = item.ItemID;
+
+			return art;
+		}
+
+		// Keeps the item's art in step with whether it is actually being worn: a
+		// hidden item is blank on the mobile (paperdoll and character sprite) and
+		// its normal art everywhere else, so it stays a visible manipulable object
+		// and the client still recognises it as wearable when dragged back on.
+		// Called from equip/unequip hooks and at load; only swaps art when needed.
+		// forceShown is used when an item comes off a mobile (unequip/lift): the
+		// stored visible art always wins there, even if another lift hook (such as
+		// Arty.setArtifact) has just rewritten ItemID.
+		public static void SyncAppearance( Item item )
+		{
+			SyncAppearance( item, false );
+		}
+
+		public static void SyncAppearance( Item item, bool forceShown )
+		{
+			if ( item == null || item.Deleted )
+				return;
+
+			Original original;
+
+			if ( !m_Table.TryGetValue( item.Serial.Value, out original ) || !original.Hidden )
+				return;
+
+			bool changed = false;
+
+			if ( item.Parent is Mobile )
+			{
+				if ( item.ItemID != TransmogrifyCatalog.HiddenItemID )
+				{
+					TransmogrifyTool.SetAppearance( item, TransmogrifyCatalog.HiddenItemID );
+					changed = true;
+				}
+			}
+			else
+			{
+				int shown = original.ShownItemID > 0 ? original.ShownItemID : original.ItemID;
+
+				if ( shown > 0 && ( forceShown || TransmogrifyCatalog.IsHiddenArt( item.ItemID ) ) )
+				{
+					if ( item.ItemID != shown )
+					{
+						TransmogrifyTool.SetAppearance( item, shown );
+						changed = true;
+					}
+				}
+			}
+
+			if ( changed )
+				RefreshWearer( item );
+		}
+
+		// Re-runs the shard's clothing-mod layer pass for the mobile wearing the
+		// item. When an outer garment (robe, coat, shroud) is hidden or shown the
+		// layers it covers must be recalculated: hiding the robe reveals (undoMod)
+		// the armour underneath, and making it visible again hides the covered
+		// layers as normal wear would.
+		private static void RefreshWearer( Item item )
+		{
+			if ( item == null || item.Deleted )
+				return;
+
+			Mobile wearer = item.Parent as Mobile;
+
+			if ( wearer != null && !wearer.Deleted )
+				wearer.ProcessClothing();
+		}
+
+		// Records (or clears) the Hidden appearance on the item's row and saves at
+		// once, like the loot-tier switch, so the state survives a crash. Choosing
+		// Hidden stores the current visible art so the item keeps looking normal
+		// whenever it is not worn; clearing puts that art back if it was nodraw.
+		public static void SetHidden( Item item, bool hidden )
+		{
+			if ( item == null || item.Deleted )
+				return;
+
+			Original original;
+
+			if ( !m_Table.TryGetValue( item.Serial.Value, out original ) )
+			{
+				if ( !hidden )
+					return; // nothing stored, nothing to clear
+
+				Remember( item );
+
+				if ( !m_Table.TryGetValue( item.Serial.Value, out original ) )
+					return;
+			}
+
+			if ( original.Hidden == hidden )
+			{
+				SyncAppearance( item );
+				RefreshWearer( item );
+				return;
+			}
+
+			if ( hidden )
+			{
+				int shown = VisibleArt( item );
+
+				if ( shown <= 0 || TransmogrifyCatalog.IsHiddenArt( shown ) )
+					shown = original.ShownItemID > 0 ? original.ShownItemID : original.ItemID;
+
+				original.ShownItemID = shown;
+				original.Hidden = true;
+
+				SaveQuietly( "saving the hidden appearance flag failed" );
+				SyncAppearance( item );
+				RefreshWearer( item );
+			}
+			else
+			{
+				int shown = original.ShownItemID > 0 ? original.ShownItemID : original.ItemID;
+
+				original.Hidden = false;
+				original.ShownItemID = 0;
+
+				if ( TransmogrifyCatalog.IsHiddenArt( item.ItemID ) && shown > 0 )
+					TransmogrifyTool.SetAppearance( item, shown );
+
+				SaveQuietly( "saving the hidden appearance flag failed" );
+				RefreshWearer( item );
+			}
+		}
+
+		// System notice shown when a hidden item is lifted: the player sees an empty
+		// paperdoll cell or bag slot, so lifting it explains why it looked blank.
+		// Returns true when the notice was sent.
+		public static bool NotifyLifted( Mobile from, Item item )
+		{
+			if ( from == null || from.Deleted || item == null || item.Deleted )
+				return false;
+
+			if ( !IsHidden( item ) )
+				return false;
+
+			from.SendMessage( "This item has had its appearance hidden." );
+
+			return true;
+		}
+
+		// Called when an equip attempt has already failed only because this slot is
+		// still occupied. If the piece in the slot is hidden the player cannot see
+		// why it will not fit, so tell them how to remove it from the paperdoll.
+		// Returns true when the notice was sent.
+		public static bool NotifyEquipBlocked( Mobile from, Item item )
+		{
+			if ( from == null || from.Deleted || item == null || item.Deleted )
+				return false;
+
+			if ( item.Layer == Layer.Invalid )
+				return false;
+
+			Item worn = from.FindItemOnLayer( item.Layer );
+
+			if ( worn == null || worn == item || !IsHidden( worn ) )
+				return false;
+
+			from.SendMessage( "You are wearing a hidden item in that slot, click and drag the proper cell next to your paperdoll in order to remove it first." );
+
+			return true;
+		}
+
 		// Records the item's current visuals as its original - unless one is already
 		// stored, because the first recorded look is the real original. Apply and the
 		// first Revert both call this, whichever comes first.
@@ -509,13 +714,28 @@ namespace Server.Items
 				item.ColorText1 = string.IsNullOrEmpty( original.Caption ) ? null : original.Caption;
 
 			// The recorded name is back (or, on an older row without one, the
-			// rename is no longer in force), so clear the flag and persist the
-			// revert at once rather than waiting for the next world save.
+			// rename is no longer in force), and the original art is no longer
+			// hidden, so clear both flags and persist the revert at once rather
+			// than waiting for the next world save.
+			bool dirty = false;
+
 			if ( original.Renamed )
 			{
 				original.Renamed = false;
-				SaveQuietly( "saving the revert failed" );
+				dirty = true;
 			}
+
+			if ( original.Hidden )
+			{
+				original.Hidden = false;
+				original.ShownItemID = 0;
+				dirty = true;
+			}
+
+			if ( dirty )
+				SaveQuietly( "saving the revert failed" );
+
+			RefreshWearer( item );
 
 			return true;
 		}
@@ -615,6 +835,12 @@ namespace Server.Items
 					original.ItemID = itemID;
 					original.Hue = hue;
 					original.TierHidden = IsTrue( node.GetAttribute( "tier" ) );
+					original.Hidden = IsTrue( node.GetAttribute( "hidden" ) );
+
+					string shown = node.GetAttribute( "shown" );
+
+					if ( !string.IsNullOrEmpty( shown ) )
+						original.ShownItemID = ParseInt( shown );
 
 					// Rows written before names were tracked have no name attribute;
 					// their item never had a name borrowed, so Revert leaves it alone.
@@ -677,6 +903,27 @@ namespace Server.Items
 
 			foreach ( KeyValuePair<int, Original> kv in table )
 				m_Table[kv.Key] = kv.Value;
+
+			// Put every hidden item's art back in step with where it is now: worn
+			// ones stay blank, everything else regains its visible art (this also
+			// repairs items saved nodraw in a pack by the first Hidden build).
+			foreach ( KeyValuePair<int, Original> kv in m_Table )
+			{
+				if ( !kv.Value.Hidden )
+					continue;
+
+				try
+				{
+					Item hidden = World.FindItem( (Serial) kv.Key );
+
+					SyncAppearance( hidden );
+					RefreshWearer( hidden );
+				}
+				catch ( Exception ex )
+				{
+					Console.WriteLine( "[Transmogrify] syncing a hidden item on load failed: {0}", ex );
+				}
+			}
 
 			Console.WriteLine( "[Transmogrify] {0} original appearance(s) loaded from Saves/Transmogrify/Originals.xml{1}.",
 				m_Table.Count, dropped > 0 ? " (" + dropped + " stale row(s) dropped)" : "" );
@@ -851,6 +1098,16 @@ namespace Server.Items
 					// file stays exactly as it was for everything else
 					if ( kv.Value.TierHidden )
 						xml.WriteAttributeString( "tier", "off" );
+
+					// only written when the item wears the Hidden appearance, so the
+					// file stays exactly as it was for everything else
+					if ( kv.Value.Hidden )
+					{
+						xml.WriteAttributeString( "hidden", "true" );
+
+						if ( kv.Value.ShownItemID > 0 )
+							xml.WriteAttributeString( "shown", "0x" + kv.Value.ShownItemID.ToString( "X4" ) );
+					}
 
 					// Written for every row so a rename the player later cleared
 					// stays cleared: without the attribute, Load would treat the

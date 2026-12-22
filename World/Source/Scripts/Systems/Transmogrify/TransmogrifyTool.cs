@@ -52,7 +52,8 @@ namespace Server.Items
 		// GraphicID - modded art or a light's lit/unlit state - is left alone.
 		public static void SetAppearance( Item item, int itemID )
 		{
-			if ( item == null || item.Deleted || itemID <= 0 || item.ItemID == itemID )
+			// Zero is allowed: it is the blank graphic a worn hidden item carries.
+			if ( item == null || item.Deleted || itemID < 0 || item.ItemID == itemID )
 				return;
 
 			bool syncGraphic = item.GraphicID == item.ItemID;

@@ -203,7 +203,15 @@ namespace Server.Items
 				}
 			}
 
-			return base.CanEquip( from );
+			if ( base.CanEquip( from ) )
+				return true;
+
+			// The only way base.CanEquip fails at this point is an occupied slot.
+			// If the piece in it is transmog-hidden, explain why it cannot be seen
+			// or replaced.
+			TransmogrifyRegistry.NotifyEquipBlocked( from, this );
+
+			return false;
 		}
 
 		public CraftAttributeInfo GetResourceAttrs()
@@ -315,6 +323,8 @@ namespace Server.Items
 			}
 
 			base.OnAdded( parent );
+
+			TransmogrifyRegistry.SyncAppearance( this );
 		}
 
 		public override void OnRemoved( object parent )
@@ -333,6 +343,16 @@ namespace Server.Items
 
 				from.CheckStatTimers();
 			}
+
+			TransmogrifyRegistry.SyncAppearance( this, parent is Mobile );
+		}
+
+		public override void OnItemLifted( Mobile from, Item item )
+		{
+			base.OnItemLifted( from, item );
+
+			if ( item == this )
+				TransmogrifyRegistry.NotifyLifted( from, item );
 		}
 
 		public BaseTrinket( Serial serial ) : base( serial )

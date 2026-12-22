@@ -117,12 +117,57 @@ namespace Server.Items
 			return OptionsFor( layer ).Count;
 		}
 
+		// Legacy nodraw tile used by earlier Hidden builds. It is still recognised
+		// when loading old saved items, but the picker now shows HiddenItemID.
+		public const int NodrawItemID = 0x1;
+
+		// The blank "unused" art a hidden item carries everywhere: while worn, while
+		// dragged off the paperdoll, and as the tile shown for the Hidden option in
+		// the picker. Graphic 0 is blank in the client and, unlike 0x1, does not
+		// trip the client's robe coverage rule (Mobile.IsCovered culls Torso/Arms
+		// whenever a non-zero graphic sits on the Robe layer), so armour and sleeves
+		// under a hidden robe stay visible.
+		public const int HiddenItemID = 0x0;
+		public const string HiddenName = "Hidden";
+
+		public static bool IsHiddenArt( int itemID )
+		{
+			return itemID == HiddenItemID || itemID == NodrawItemID;
+		}
+
+		// Weapons, shields and anything else held in the hands can never be hidden:
+		// the hand slots are the one place the client cannot draw a layer-less
+		// "empty" cell the player can still drag from, so the option is not offered.
+		public static bool CanHide( Item source )
+		{
+			if ( source == null || source.Deleted )
+				return false;
+
+			if ( !CanReshape( source ) )
+				return false;
+
+			if ( source is BaseWeapon || source is BaseShield )
+				return false;
+
+			Layer layer = source.Layer;
+
+			if ( layer == Layer.OneHanded || layer == Layer.TwoHanded )
+				return false;
+
+			return IsWearable( layer );
+		}
+
+		public static bool IsHiddenAppearance( TransmogrifyOption option )
+		{
+			return option != null && option.ItemID == HiddenItemID;
+		}
+
 		// The filtered list for a particular item. Layer alone is not enough for the
 		// hand slots: shields, two-handed weapons, torches and lanterns all share
 		// Layer.TwoHanded, and pugilist gloves share Layer.Gloves with ordinary
 		// gloves. A shield may only become another shield; a weapon may only become
 		// another weapon that uses the same weapon skill; other hand-slot equipment
-		// stays within its own family.
+		// stays within its own family, and every non-hand item gets a Hidden option last.
 		public static List<TransmogrifyOption> OptionsFor( Item source )
 		{
 			if ( source == null || source.Deleted )
@@ -156,7 +201,11 @@ namespace Server.Items
 			}
 
 			if ( !IsHandSlot( source.Layer ) )
-				return all;
+			{
+				filtered.AddRange( all );
+				AddHiddenOption( filtered, source );
+				return filtered;
+			}
 
 			bool clothing = source is BaseClothing;
 			bool trinket = source is BaseTrinket;
@@ -181,7 +230,20 @@ namespace Server.Items
 				filtered.Add( all[i] );
 			}
 
+			AddHiddenOption( filtered, source );
+
 			return filtered;
+		}
+
+		// "Hidden" is always the last option offered for any reshapable item that
+		// is not held in the hands. It is created per call rather than added to the
+		// cached per-slot catalogue, which stays purely item appearances.
+		private static void AddHiddenOption( List<TransmogrifyOption> list, Item source )
+		{
+			if ( list == null || !CanHide( source ) )
+				return;
+
+			list.Add( new TransmogrifyOption( HiddenItemID, 0, HiddenName, "hidden", source.Layer, source.GetType(), false, SkillName.Swords, 0, 0 ) );
 		}
 
 		public static int CountFor( Item source )
