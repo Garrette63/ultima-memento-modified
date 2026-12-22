@@ -137,11 +137,12 @@ namespace Server.Items
 			return true;
 		}
 
-		// True when the item currently carries a name the player set through the
-		// picker. Arty.setArtifact consults this on every lift of a gift artefact,
+		// True when the item currently carries a name the player set (through the
+		// transmog picker, the engraving tools, the branding iron or a temporary
+		// enchant). Arty.setArtifact consults this on every lift of a gift artefact,
 		// because its template-name repair would otherwise undo the rename the
-		// moment the item is moved. The flag is stored with the row and upgraded
-		// for rows written by older builds in Load.
+		// moment the item is moved. The flag is stored with the row, upgraded for
+		// rows written by older builds in Load, and persisted as soon as it changes.
 		public static bool IsRenamed( Item item )
 		{
 			if ( item == null || item.Deleted )
@@ -152,10 +153,11 @@ namespace Server.Items
 			return m_Table.TryGetValue( item.Serial.Value, out original ) && original.Renamed;
 		}
 
-		// Records whether the item's current name was authored by the player
-		// through the picker. Apply calls it before writing the new name, so a
-		// missing row still captures the pre-rename name; Revert clears it when
-		// it puts the recorded name back.
+		// Records whether the item's current name was authored by the player.
+		// Apply calls it before writing the new name, so a missing row still
+		// captures the pre-rename name; Revert clears it when it puts the recorded
+		// name back. A change is written to Originals.xml straight away so a crash
+		// cannot lose a rename the player just made (Save never prunes).
 		public static void SetRenamed( Item item, bool renamed )
 		{
 			if ( item == null || item.Deleted )
@@ -174,15 +176,105 @@ namespace Server.Items
 					return;
 			}
 
+			if ( original.Renamed == renamed )
+				return;
+
 			original.Renamed = renamed;
+
+			SaveQuietly( "saving the rename flag failed" );
+		}
+
+		// Applies a rename a player made outside the transmog picker (the weapon
+		// renaming tool, the legendary branding iron). Mirrors the picker's Apply
+		// path: a typed name is recorded as a player rename so Arty.setArtifact
+		// leaves it alone, a non-blank authored ColorText1 caption is cleared so
+		// the Name line is what the tooltip shows, and the name is written. Blank
+		// or whitespace removes the custom name and clears the flag again.
+		public static void ApplyPlayerRename( Item item, string name )
+		{
+			if ( item == null || item.Deleted )
+				return;
+
+			bool blank = string.IsNullOrEmpty( name ) || name.Trim().Length == 0;
+			bool custom = !blank && name != item.DefaultName;
+
+			// Record the flag before the name/caption change so a row created here
+			// captures the pre-rename values.
+			SetRenamed( item, custom );
+
+			if ( !string.IsNullOrEmpty( item.ColorText1 ) && item.ColorText1.Trim().Length > 0 )
+				item.ColorText1 = null;
+
+			item.Name = custom ? name : null;
+		}
+
+		// Puts back the name and caption an item had before a temporary effect
+		// (the enchant spells) wrote over them. `implicitName` means the saved
+		// text was only a SyncName fallback rather than a name the item owned.
+		// The name is restored either way; the rename flag is only left set when
+		// the restored name is genuinely player-chosen - not the class template,
+		// the item's DefaultName or the art label - so ending an enchant never
+		// flags a template-named item as renamed, and never drops a real one.
+		public static void RestoreTemporaryName( Item item, string name, bool implicitName, string caption )
+		{
+			if ( item == null || item.Deleted )
+				return;
+
+			item.Name = string.IsNullOrEmpty( name ) ? null : name;
+
+			if ( !string.IsNullOrEmpty( caption ) )
+				item.ColorText1 = caption;
+
+			// After the name/caption are back, so a row created here captures the
+			// restored values rather than the temporary "[enchanted]" ones.
+			SetRenamed( item, !implicitName && IsPlayerChosenName( item, name ) );
+		}
+
+		// True when `name` is a name a player chose rather than the class template
+		// (what a fresh instance of the class is called) or the base art label.
+		// Classes like the Level* artefacts have no template name at all, so the
+		// art label is the only default they have.
+		private static bool IsPlayerChosenName( Item item, string name )
+		{
+			if ( item == null || string.IsNullOrEmpty( name ) )
+				return false;
+
+			if ( string.Equals( name, item.DefaultName, StringComparison.Ordinal ) )
+				return false;
+
+			string template = TemplateName( item.GetType(), new Dictionary<Type, string>() );
+
+			if ( !string.IsNullOrEmpty( template ) && string.Equals( name, template, StringComparison.Ordinal ) )
+				return false;
+
+			return !IsArtLabel( item, name );
+		}
+
+		// Compares against the raw tiledata label (what SyncName writes) and the
+		// picker's title-cased base label.
+		private static bool IsArtLabel( Item item, string name )
+		{
+			if ( item == null || string.IsNullOrEmpty( name ) || item.ItemID <= 0 )
+				return false;
+
+			string raw = TileData.ItemTable[item.ItemID & TileData.MaxItemValue].Name;
+
+			if ( !string.IsNullOrEmpty( raw ) && string.Equals( name, raw, StringComparison.Ordinal ) )
+				return true;
+
+			string label = TransmogrifyCatalog.BaseName( item );
+
+			return !string.IsNullOrEmpty( label ) && string.Equals( name, label, StringComparison.Ordinal );
 		}
 
 		// Creates the record for an item whose row was lost while its renamed Name
 		// survived (the old prune-at-save path could empty the file before this
 		// build). The name the class template would use is planted as the original,
 		// so a lift keeps the player's name and Revert can still put the artefact's
-		// own name back. False when a row already exists.
-		public static bool RecoverRename( Item item, string originalName )
+		// own name back. `nameIsDefault` marks a class that has no template name
+		// (the Level* artefacts), whose original is the art label and stays implicit.
+		// False when a row already exists.
+		public static bool RecoverRename( Item item, string originalName, bool nameIsDefault = false )
 		{
 			if ( item == null || item.Deleted || string.IsNullOrEmpty( originalName ) )
 				return false;
@@ -198,7 +290,7 @@ namespace Server.Items
 			original.Hue = item.Hue;
 			original.HasName = true;
 			original.Name = originalName;
-			original.NameIsDefault = false;
+			original.NameIsDefault = nameIsDefault;
 			original.Renamed = true;
 
 			m_Table[serial] = original;
@@ -226,9 +318,15 @@ namespace Server.Items
 
 		// True when the item's visible name no longer matches the one captured
 		// with the baseline. Used once, at load, to upgrade rows written before
-		// the Renamed flag existed: any such rename must survive a lift.
+		// the Renamed flag existed and rows that still carry a stale
+		// renamed="false": any such rename must survive a lift. A name SyncName
+		// just filled in from tiledata/cliloc (NameWasSynced) is not a player
+		// rename, so it is not treated as one.
 		private static bool NameDiffersFromRecord( Item item, Original original )
 		{
+			if ( item == null || item.Deleted || item.NameWasSynced )
+				return false;
+
 			string recorded = original.HasCaption ? original.Caption : original.Name;
 
 			if ( string.IsNullOrEmpty( recorded ) )
@@ -403,18 +501,21 @@ namespace Server.Items
 			// and truly nameless items return to exactly what they had. Rows written
 			// before names were tracked leave the current name alone.
 			if ( original.HasName )
-			{
 				item.Name = original.NameIsDefault ? null : original.Name;
-
-				// The recorded name is back, so the item no longer carries a
-				// player-authored name that a later lift must protect.
-				original.Renamed = false;
-			}
 
 			// Put an authored caption back too; the rename cleared it so the Name
 			// line would be the visible one.
 			if ( original.HasCaption )
 				item.ColorText1 = string.IsNullOrEmpty( original.Caption ) ? null : original.Caption;
+
+			// The recorded name is back (or, on an older row without one, the
+			// rename is no longer in force), so clear the flag and persist the
+			// revert at once rather than waiting for the next world save.
+			if ( original.Renamed )
+			{
+				original.Renamed = false;
+				SaveQuietly( "saving the revert failed" );
+			}
 
 			return true;
 		}
@@ -465,12 +566,18 @@ namespace Server.Items
 
 		private static void Load()
 		{
-			m_Table.Clear();
-
 			string path = FilePath;
 
 			if ( !File.Exists( path ) )
 				return;
+
+			// Parse into a fresh table and swap it in only once the whole file has
+			// been read. A corrupt or partial Originals.xml throws inside the try
+			// and returns here, so it can never clear the rows the shard already
+			// holds in memory. Save() stays never-prune; stale rows drop here.
+			Dictionary<int, Original> table = new Dictionary<int, Original>();
+
+			int dropped = 0;
 
 			try
 			{
@@ -480,9 +587,10 @@ namespace Server.Items
 				XmlElement root = doc["transmogrify"];
 
 				if ( root == null )
+				{
+					Console.WriteLine( "[Transmogrify] Saves/Transmogrify/Originals.xml has no <transmogrify> root; keeping {0} record(s) already in memory.", m_Table.Count );
 					return;
-
-				int dropped = 0;
+				}
 
 				foreach ( XmlElement node in root.GetElementsByTagName( "item" ) )
 				{
@@ -531,14 +639,17 @@ namespace Server.Items
 							original.HasCaption = false;
 					}
 
-					// The rename flag is authoritative when written. Files from
-					// builds that predate it have no attribute, so upgrade the row
-					// here: a visible name that no longer matches the recorded one
-					// means the player had already renamed the item.
+					// The rename flag is upgraded, not just read: a stale
+					// renamed="false" (or a file from a build with no attribute) is
+					// overridden when the item's visible name no longer matches the
+					// recorded original - the player renamed it outside the picker
+					// after the row was written, and a lift must not undo it.
+					bool differs = NameDiffersFromRecord( item, original );
+
 					if ( node.HasAttribute( "renamed" ) )
-						original.Renamed = IsTrue( node.GetAttribute( "renamed" ) );
+						original.Renamed = IsTrue( node.GetAttribute( "renamed" ) ) || differs;
 					else
-						original.Renamed = NameDiffersFromRecord( item, original );
+						original.Renamed = differs;
 
 					// Rows written before sounds were tracked carry neither attribute;
 					// their item never borrowed another art's voice, so there is
@@ -553,24 +664,34 @@ namespace Server.Items
 						original.MissSound = ParseInt( miss );
 					}
 
-					m_Table[serial] = original;
+					table[serial] = original;
 				}
-
-				Console.WriteLine( "[Transmogrify] {0} original appearance(s) loaded from Saves/Transmogrify/Originals.xml{1}.",
-					m_Table.Count, dropped > 0 ? " (" + dropped + " stale row(s) dropped)" : "" );
 			}
 			catch ( Exception ex )
 			{
 				Console.WriteLine( "[Transmogrify] loading Saves/Transmogrify/Originals.xml failed: {0}", ex );
+				return;
 			}
+
+			m_Table.Clear();
+
+			foreach ( KeyValuePair<int, Original> kv in table )
+				m_Table[kv.Key] = kv.Value;
+
+			Console.WriteLine( "[Transmogrify] {0} original appearance(s) loaded from Saves/Transmogrify/Originals.xml{1}.",
+				m_Table.Count, dropped > 0 ? " (" + dropped + " stale row(s) dropped)" : "" );
 		}
 
-		// Repairs records lost by older builds. A gift artefact whose saved name no
-		// longer matches the name its class gives a fresh instance was renamed by a
-		// player (transmog, or an appearance tool allowed by S_ChangeArtyLook) while
-		// its row was missing: plant the template name as the original and mark it
-		// renamed, so the lift repair leaves the name alone and Revert still knows
-		// what to restore.
+		// Repairs records lost by older builds. Any artefact (gift or not: the
+		// Level* items and hand-made artefacts such as Mangar's robes count too)
+		// whose saved name no longer matches the name its class gives a fresh
+		// instance was renamed by a player (transmog, an engraving tool, an
+		// appearance tool allowed by S_ChangeArtyLook) while its row was missing:
+		// plant the template name as the original and mark it renamed, so the lift
+		// repair leaves the name alone and Revert still knows what to restore.
+		//
+		// Classes with no template name (the Level* artefacts) fall back to their
+		// default/art label, which is recorded as an implicit original.
 		//
 		// Runs once per world load, after every row is loaded and the world is fully
 		// in memory. The item list is copied first because building a template item
@@ -586,18 +707,29 @@ namespace Server.Items
 			{
 				Item item = items[i];
 
-				if ( item == null || item.Deleted || item.ArtifactLevel <= ArtifactLevel.None || !( item is IGiftable ) )
+				if ( item == null || item.Deleted || item.ArtifactLevel <= ArtifactLevel.None )
 					continue;
 
-				if ( string.IsNullOrEmpty( item.Name ) || m_Table.ContainsKey( item.Serial.Value ) )
+				if ( string.IsNullOrEmpty( item.Name ) || item.NameWasSynced || m_Table.ContainsKey( item.Serial.Value ) )
 					continue;
 
 				string template = TemplateName( item.GetType(), templates );
+				bool nameIsDefault = false;
 
-				if ( template == null || string.Equals( item.Name, template, StringComparison.Ordinal ) )
+				if ( string.IsNullOrEmpty( template ) )
+				{
+					template = item.DefaultName;
+
+					if ( string.IsNullOrEmpty( template ) )
+						template = TransmogrifyCatalog.BaseName( item );
+
+					nameIsDefault = true;
+				}
+
+				if ( string.IsNullOrEmpty( template ) || string.Equals( item.Name, template, StringComparison.Ordinal ) )
 					continue;
 
-				if ( RecoverRename( item, template ) )
+				if ( RecoverRename( item, template, nameIsDefault ) )
 					recovered++;
 			}
 
@@ -606,14 +738,7 @@ namespace Server.Items
 
 			Console.WriteLine( "[Transmogrify] recovered {0} renamed artefact{1} whose record was missing.", recovered, recovered == 1 ? "" : "s" );
 
-			try
-			{
-				Save();
-			}
-			catch ( Exception ex )
-			{
-				Console.WriteLine( "[Transmogrify] saving recovered renames failed: {0}", ex );
-			}
+			SaveQuietly( "saving recovered renames failed" );
 		}
 
 		// The name a fresh instance of the item's class gets from its constructor.
@@ -649,6 +774,21 @@ namespace Server.Items
 			cache[type] = name;
 
 			return name;
+		}
+
+		// Save() with its exception swallowed and logged; used where a persistence
+		// failure must never break the action that triggered it (a rename, a
+		// revert, a recovered row). Save() itself keeps the temp-file swap.
+		private static void SaveQuietly( string what )
+		{
+			try
+			{
+				Save();
+			}
+			catch ( Exception ex )
+			{
+				Console.WriteLine( "[Transmogrify] {0}: {1}", what, ex );
+			}
 		}
 
 		// Every row is written, always. Stale rows are dropped by Load once the world

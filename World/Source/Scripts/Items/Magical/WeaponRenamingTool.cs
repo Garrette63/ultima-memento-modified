@@ -139,16 +139,19 @@ namespace Server.Items
 					{
 						if ( String.IsNullOrEmpty( relay.Text ) )
 						{
-							m_Target.Name = null;
+							// Blank removes the engraving: clears the custom name, the
+							// rename flag and any authored caption, like the picker.
+							TransmogrifyRegistry.ApplyPlayerRename( m_Target, null );
 							state.Mobile.SendLocalizedMessage( 1072362 ); // You remove the engraving from the object.
 						}
 						else
 						{
-							if ( relay.Text.Length > 64 )
-								m_Target.Name = relay.Text.Substring( 0, 64 );
-							else
-								m_Target.Name = relay.Text;
-						
+							string newName = relay.Text.Length > 64 ? relay.Text.Substring( 0, 64 ) : relay.Text;
+
+							// Records the rename so Arty.setArtifact leaves it alone, and
+							// clears an authored ColorText1 caption so the new name shows.
+							TransmogrifyRegistry.ApplyPlayerRename( m_Target, newName );
+
 							state.Mobile.SendLocalizedMessage( 1072361 ); // You engraved the object.						
 							m_Tool.Delete();
 						}

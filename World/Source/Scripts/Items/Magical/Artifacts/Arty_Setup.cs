@@ -32,11 +32,13 @@ namespace Server.Misc
 				{
 					arty = (Item)Activator.CreateInstance(itemType);
 
-					// A name the player set through the transmogrify picker is not
-					// part of the artefact's template and must survive every lift;
-					// without this guard the repair below reverted the rename the
-					// moment the item was moved.
-					if ( !TransmogrifyRegistry.IsRenamed( item ) )
+					// A name the player set (picker, engraving tools, branding iron,
+					// or the temporary enchant name) is not part of the artefact's
+					// template and must survive every lift; without this guard the
+					// repair below reverted the rename the moment the item was moved.
+					// A template that carries no name of its own never overwrites the
+					// item's name either.
+					if ( !TransmogrifyRegistry.IsRenamed( item ) && !string.IsNullOrEmpty( arty.Name ) )
 						item.Name = arty.Name;
 
 					if ( !MySettings.S_ChangeArtyLook )

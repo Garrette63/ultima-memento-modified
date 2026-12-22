@@ -131,7 +131,12 @@ namespace Server.Prompts
 		}
 		public override void OnResponse( Mobile from, string text )
 		{
-			m_engtarg.Name = text;
+			// Records the branding as a player rename (so Arty.setArtifact leaves
+			// it alone) and clears an authored ColorText1 caption so the new name
+			// is what the tooltip shows. Blank clears the custom name and the flag.
+			if ( m_engtarg != null && !m_engtarg.Deleted )
+				TransmogrifyRegistry.ApplyPlayerRename( m_engtarg, text );
+
 			from.SendMessage( "You have branded the legendary artefact." );
 		}
 	}
