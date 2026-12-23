@@ -321,6 +321,7 @@ namespace Server.Utilities
 			else if (artifact == arty++) { name = typeof(Artifact_RoyalGuardsChestplate).Name; item = "Royal Guard's Chest Plate"; }
 			else if (artifact == arty++) { name = typeof(Artifact_LeggingsOfEmbers).Name; item = "Royal Leggings of Embers"; }
 			else if (artifact == arty++) { name = typeof(Artifact_RuneCarvingKnife).Name; item = "Rune Carving Knife"; }
+			else if (artifact == arty++) { name = typeof(Artifact_PegLeg).Name; item = "Rune Engraved Peg Leg"; }
 			else if (artifact == arty++) { name = typeof(Artifact_FalseGodsScepter).Name; item = "Scepter Of The False Goddess"; }
 			else if (artifact == arty++) { name = typeof(Artifact_SerpentsFang).Name; item = "Serpent's Fang"; }
 			else if (artifact == arty++) { name = typeof(Artifact_ShadowDancerArms).Name; item = "Shadow Dancer Arms"; }
