@@ -16,6 +16,12 @@ namespace Server.Items
 	// a save, and pruning there silently threw away live rows. A revert KEEPS its
 	// row, so the art that was logged as the original stays available to every
 	// later revert.
+	//
+	// Each row also records the class of the item it was recorded for. Serials are
+	// reused once a world is discarded and rebuilt, so a row whose class does not
+	// match the item holding the serial now is a leftover from the old world: it is
+	// ignored by every lookup (a fresh item can no longer inherit an old hidden,
+	// renamed or tier flag) and dropped when the world loads.
 	public static class TransmogrifyRegistry
 	{
 		private class Original
@@ -65,9 +71,56 @@ namespace Server.Items
 			// carried, dragged and ground items wear this art so they remain normal
 			// manipulable objects. 0 on rows that predate it (falls back to ItemID).
 			public int ShownItemID;
+
+			// The class the row was recorded for (item.GetType().FullName). Rows are
+			// keyed by serial, and a discarded world's serials are handed out again, so
+			// a row left behind by the old world could otherwise attach itself to a
+			// brand-new item that lands on its serial - a fresh hood turning invisible
+			// because an old row for that serial said Hidden. Empty on rows written by
+			// builds before this was tracked; Load adopts those once with the class of
+			// the item now holding the serial.
+			public string TypeName;
 		}
 
 		private static readonly Dictionary<int, Original> m_Table = new Dictionary<int, Original>();
+
+		// True when the row belongs to this item. A row recorded for a different
+		// class is a leftover from the world that had an item on this serial before,
+		// so none of its flags may be applied to the item holding the serial now.
+		// Rows written before the class was tracked (TypeName empty) are trusted;
+		// Load adopts those with their item's class.
+		private static bool RowBelongsTo( Item item, Original original )
+		{
+			if ( item == null || item.Deleted || original == null )
+				return false;
+
+			if ( string.IsNullOrEmpty( original.TypeName ) )
+				return true;
+
+			return string.Equals( original.TypeName, item.GetType().FullName, StringComparison.Ordinal );
+		}
+
+		// The row recorded for this item, or false when there is none - including
+		// when the row at its serial belongs to a different class (RowBelongsTo).
+		private static bool TryGetRow( Item item, out Original original )
+		{
+			original = null;
+
+			if ( item == null || item.Deleted )
+				return false;
+
+			Original stored;
+
+			if ( !m_Table.TryGetValue( item.Serial.Value, out stored ) )
+				return false;
+
+			if ( !RowBelongsTo( item, stored ) )
+				return false;
+
+			original = stored;
+
+			return true;
+		}
 
 		private static string FilePath
 		{
@@ -106,7 +159,9 @@ namespace Server.Items
 
 		public static bool Has( Item item )
 		{
-			return item != null && m_Table.ContainsKey( item.Serial.Value );
+			Original original;
+
+			return TryGetRow( item, out original );
 		}
 
 		// Looks up the art the item had when its baseline was recorded. False when
@@ -120,7 +175,7 @@ namespace Server.Items
 
 			Original original;
 
-			if ( !m_Table.TryGetValue( item.Serial.Value, out original ) )
+			if ( !TryGetRow( item, out original ) )
 				return false;
 
 			itemID = original.ItemID;
@@ -140,7 +195,7 @@ namespace Server.Items
 
 			Original original;
 
-			if ( !m_Table.TryGetValue( item.Serial.Value, out original ) || ( !original.HasName && !original.HasCaption ) )
+			if ( !TryGetRow( item, out original ) || ( !original.HasName && !original.HasCaption ) )
 				return false;
 
 			name = original.HasCaption ? original.Caption : original.Name;
@@ -161,7 +216,7 @@ namespace Server.Items
 
 			Original original;
 
-			return m_Table.TryGetValue( item.Serial.Value, out original ) && original.Renamed;
+			return TryGetRow( item, out original ) && original.Renamed;
 		}
 
 		// Records whether the item's current name was authored by the player.
@@ -176,14 +231,14 @@ namespace Server.Items
 
 			Original original;
 
-			if ( !m_Table.TryGetValue( item.Serial.Value, out original ) )
+			if ( !TryGetRow( item, out original ) )
 			{
 				if ( !renamed )
 					return; // nothing stored, nothing to flag
 
 				Remember( item );
 
-				if ( !m_Table.TryGetValue( item.Serial.Value, out original ) )
+				if ( !TryGetRow( item, out original ) )
 					return;
 			}
 
@@ -292,13 +347,18 @@ namespace Server.Items
 
 			int serial = item.Serial.Value;
 
-			if ( m_Table.ContainsKey( serial ) )
+			Original existing;
+
+			// A row recorded for a different class is a leftover at this serial, not
+			// a record for this item: the recovery replaces it.
+			if ( m_Table.TryGetValue( serial, out existing ) && RowBelongsTo( item, existing ) )
 				return false;
 
 			Original original = new Original();
 
 			original.ItemID = item.ItemID;
 			original.Hue = item.Hue;
+			original.TypeName = item.GetType().FullName;
 			original.HasName = true;
 			original.Name = originalName;
 			original.NameIsDefault = nameIsDefault;
@@ -359,7 +419,7 @@ namespace Server.Items
 
 			Original original;
 
-			return m_Table.TryGetValue( item.Serial.Value, out original ) && original.TierHidden;
+			return TryGetRow( item, out original ) && original.TierHidden;
 		}
 
 		// Turns the loot tier display off (or back on) for one item. The flag rides on
@@ -372,7 +432,7 @@ namespace Server.Items
 
 			Original original;
 
-			if ( !m_Table.TryGetValue( item.Serial.Value, out original ) )
+			if ( !TryGetRow( item, out original ) )
 			{
 				if ( !hidden )
 					return; // nothing stored, nothing to turn back on
@@ -381,7 +441,7 @@ namespace Server.Items
 				// later Revert as well.
 				Remember( item );
 
-				if ( !m_Table.TryGetValue( item.Serial.Value, out original ) )
+				if ( !TryGetRow( item, out original ) )
 					return;
 			}
 
@@ -413,7 +473,7 @@ namespace Server.Items
 
 			Original original;
 
-			return m_Table.TryGetValue( item.Serial.Value, out original ) && original.Hidden;
+			return TryGetRow( item, out original ) && original.Hidden;
 		}
 
 		// The art the item shows when it is not worn: its current visible art, or
@@ -454,7 +514,7 @@ namespace Server.Items
 
 			Original original;
 
-			if ( !m_Table.TryGetValue( item.Serial.Value, out original ) || !original.Hidden )
+			if ( !TryGetRow( item, out original ) || !original.Hidden )
 				return;
 
 			bool changed = false;
@@ -512,14 +572,14 @@ namespace Server.Items
 
 			Original original;
 
-			if ( !m_Table.TryGetValue( item.Serial.Value, out original ) )
+			if ( !TryGetRow( item, out original ) )
 			{
 				if ( !hidden )
 					return; // nothing stored, nothing to clear
 
 				Remember( item );
 
-				if ( !m_Table.TryGetValue( item.Serial.Value, out original ) )
+				if ( !TryGetRow( item, out original ) )
 					return;
 			}
 
@@ -607,13 +667,20 @@ namespace Server.Items
 
 			int serial = item.Serial.Value;
 
-			if ( m_Table.ContainsKey( serial ) )
+			Original existing;
+
+			// The first recorded look is the real original, so an existing row for
+			// this item is kept. A row recorded for a different class is a leftover
+			// from the world that held this serial before; this item's own baseline
+			// replaces it.
+			if ( m_Table.TryGetValue( serial, out existing ) && RowBelongsTo( item, existing ) )
 				return;
 
 			Original original = new Original();
 
 			original.ItemID = item.ItemID;
 			original.Hue = item.Hue;
+			original.TypeName = item.GetType().FullName;
 
 			// The name is part of the look too. `Item.Name` also returns a class's
 			// DefaultName, which must be cleared rather than written back as a
@@ -655,7 +722,7 @@ namespace Server.Items
 
 			Original original;
 
-			if ( m_Table.TryGetValue( item.Serial.Value, out original ) )
+			if ( TryGetRow( item, out original ) )
 				return original.ItemID;
 
 			Remember( item );
@@ -683,11 +750,9 @@ namespace Server.Items
 			if ( item == null || item.Deleted )
 				return false;
 
-			int serial = item.Serial.Value;
-
 			Original original;
 
-			if ( !m_Table.TryGetValue( serial, out original ) )
+			if ( !TryGetRow( item, out original ) )
 				return false;
 
 			// Only the art is put back. Transmogging never changes the hue, so the one
@@ -817,6 +882,7 @@ namespace Server.Items
 					int serial = ParseInt( node.GetAttribute( "serial" ) );
 					int itemID = ParseInt( node.GetAttribute( "id" ) );
 					int hue = ParseInt( node.GetAttribute( "hue" ) );
+					string type = node.GetAttribute( "type" );
 
 					if ( serial == 0 || itemID <= 0 )
 						continue;
@@ -830,10 +896,27 @@ namespace Server.Items
 						continue;
 					}
 
+					// A row written for a different class is a leftover from the world
+					// that had an item on this serial before: serials are handed out
+					// again, so the item here now is not the one the row describes.
+					// Applying it would e.g. hide a brand-new hood because an old row
+					// for that serial said Hidden. Drop it like any other stale row.
+					if ( !string.IsNullOrEmpty( type ) && !string.Equals( type, item.GetType().FullName, StringComparison.Ordinal ) )
+					{
+						dropped++;
+						continue;
+					}
+
 					Original original = new Original();
 
 					original.ItemID = itemID;
 					original.Hue = hue;
+
+					// Rows written before the class was tracked are adopted with the
+					// class of the item now holding the serial (RowBelongsTo trusts
+					// them, and from this load on they are checked like any other row).
+					original.TypeName = string.IsNullOrEmpty( type ) ? item.GetType().FullName : type;
+
 					original.TierHidden = IsTrue( node.GetAttribute( "tier" ) );
 					original.Hidden = IsTrue( node.GetAttribute( "hidden" ) );
 
@@ -957,7 +1040,9 @@ namespace Server.Items
 				if ( item == null || item.Deleted || item.ArtifactLevel <= ArtifactLevel.None )
 					continue;
 
-				if ( string.IsNullOrEmpty( item.Name ) || item.NameWasSynced || m_Table.ContainsKey( item.Serial.Value ) )
+				Original existing;
+
+				if ( string.IsNullOrEmpty( item.Name ) || item.NameWasSynced || TryGetRow( item, out existing ) )
 					continue;
 
 				string template = TemplateName( item.GetType(), templates );
@@ -1068,6 +1153,12 @@ namespace Server.Items
 					xml.WriteAttributeString( "serial", "0x" + kv.Key.ToString( "X8" ) );
 					xml.WriteAttributeString( "id", "0x" + kv.Value.ItemID.ToString( "X4" ) );
 					xml.WriteAttributeString( "hue", kv.Value.Hue.ToString() );
+
+					// The class the row was recorded for, so Load can tell a live row
+					// from a leftover whose serial now belongs to a different item.
+					// Rows written by older builds carry no type and are adopted on load.
+					if ( !string.IsNullOrEmpty( kv.Value.TypeName ) )
+						xml.WriteAttributeString( "type", kv.Value.TypeName );
 
 					// The name is part of the baseline. `namedefault` records that
 					// the visible name was implicit, so Revert clears rather than
