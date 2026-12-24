@@ -408,6 +408,12 @@ namespace Server.Items
 				if ( !IsWearableFamily( t ) )
 					continue;
 
+				// Redundant classes that must not supply appearances. LevelElvenPants
+				// now wears the long-pants art family, which the real LongPants /
+				// GiftLongPants / LevelLongPants classes already offer.
+				if ( IsExcludedSource( t ) )
+					continue;
+
 				Item made = null;
 				List<int[]> rolled = new List<int[]>();
 
@@ -716,6 +722,16 @@ namespace Server.Items
 				|| typeof( BaseClothing ).IsAssignableFrom( t )
 				|| typeof( BaseWeapon ).IsAssignableFrom( t )
 				|| typeof( BaseTrinket ).IsAssignableFrom( t );
+		}
+
+		// Classes that must never supply transmogrify appearances even though they
+		// are wearable and constructable. LevelElvenPants shares the long-pants art
+		// family with the real long-pants classes, so registering it would only add
+		// redundant option sources. (Until #378 its art was the witch-hat shape,
+		// which is what made a witch hat show up as a pants option.)
+		private static bool IsExcludedSource( Type t )
+		{
+			return t == typeof( LevelElvenPants );
 		}
 
 		// Appearances that must never be offered as a transmogrify result. The demon

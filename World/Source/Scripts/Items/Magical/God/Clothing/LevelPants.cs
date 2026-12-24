@@ -145,7 +145,10 @@ namespace Server.Items
 		}
 	}
 
-	[FlipableAttribute( 0x2FC3, 0x3179 )]
+	// Kept for any future use, but it wears the long-pants art family (the same pair
+	// LongPants/LevelLongPants roll from) and is excluded from the transmog catalogue
+	// because the real long-pants classes already supply that look (see
+	// TransmogrifyCatalog.IsExcludedSource).
 	public class LevelElvenPants : BaseLevelPants
 	{
 		[Constructable]
@@ -154,10 +157,11 @@ namespace Server.Items
 		}
 
 		[Constructable]
-		public LevelElvenPants( int hue ) : base( 0x2FC3, hue )
+		public LevelElvenPants( int hue ) : base( 0x1539, hue )
 		{
 			Name = "pants";
 			Weight = 2.0;
+			ItemID = Utility.RandomList( 0x1539, 0x153a );
 		}
 
         public LevelElvenPants(Serial serial)
