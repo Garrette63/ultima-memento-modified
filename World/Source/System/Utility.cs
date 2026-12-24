@@ -38,6 +38,16 @@ namespace Server
 		private static Random m_Random = new Random();
 		private static Encoding m_UTF8, m_UTF8WithEncoding;
 
+		// Optional listener for callers that need every candidate a RandomList
+		// call chose from, not just the one that came back. The transmogrify
+		// catalogue sets this while it constructs an item class, so a class that
+		// randomises its ItemID in the constructor (a plate arms or a club, for
+		// example) can report its whole art family instead of only the one art
+		// the single constructed instance happened to roll. Thread-static so a
+		// listener never sees calls made by other threads.
+		[ThreadStatic]
+		public static Action<int[]> RandomListListener;
+
 		public static Encoding UTF8
 		{
 			get
@@ -804,7 +814,14 @@ namespace Server
 
 		public static int RandomList( params int[] list )
 		{
-			return list[m_Random.Next( list.Length )];
+			int value = list[m_Random.Next( list.Length )];
+
+			Action<int[]> listener = RandomListListener;
+
+			if ( listener != null )
+				listener( list );
+
+			return value;
 		}
 
 		public static bool RandomBool()

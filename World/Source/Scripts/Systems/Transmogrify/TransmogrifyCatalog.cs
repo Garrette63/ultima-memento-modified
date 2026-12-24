@@ -91,6 +91,27 @@ namespace Server.Items
 		}
 	}
 
+	// Extra appearances a class wants the catalogue to know even though its
+	// parameterless constructor only rolls them on some runs - a branch that
+	// only fires part of the time (WizardWand's one-in-ten scepter roll) would
+	// otherwise leave the other branch's art missing until a restart rolled it.
+	// Applied to the class:
+	//   [TransmogrifyVariants( 0xDF2, 0xDF3, 0xDF4, 0xDF5, 0x26BC, 0x26C6 )]
+	// Each art is registered under the class's own slot, family, weapon skill
+	// and voice, exactly like an art the constructor rolled.
+	[AttributeUsage( AttributeTargets.Class, AllowMultiple = false )]
+	public class TransmogrifyVariantsAttribute : Attribute
+	{
+		private readonly int[] m_ItemIDs;
+
+		public int[] ItemIDs { get { return m_ItemIDs; } }
+
+		public TransmogrifyVariantsAttribute( params int[] itemIDs )
+		{
+			m_ItemIDs = itemIDs ?? new int[0];
+		}
+	}
+
 	// Builds (once) a table of every wearable appearance in the shard, grouped by
 	// the equipment slot it occupies. "Wearable" is decided by Item.Layer, which
 	// this shard derives from the art's tiledata, so containers/spawners/etc. fall
@@ -388,9 +409,22 @@ namespace Server.Items
 					continue;
 
 				Item made = null;
+				List<int[]> rolled = new List<int[]>();
 
 				try
 				{
+					// Item classes that randomise their art in the constructor
+					// (ItemID = Utility.RandomList( ... )) only reveal one of
+					// their shapes per instance - and a different one on every
+					// server start - so the roll is listened to (thread-static
+					// listener; cleared again below) and the list registered
+					// after the instance is built.
+					Utility.RandomListListener = delegate( int[] list )
+					{
+						if ( list != null )
+							rolled.Add( list );
+					};
+
 					made = ctor.Invoke( null ) as Item;
 
 					if ( made == null || made.Deleted || made.ItemID <= 0 )
@@ -399,6 +433,14 @@ namespace Server.Items
 					Layer layer = made.Layer;
 
 					if ( !IsWearable( layer ) )
+						continue;
+
+					// The trinket slot is never reshapable (CanReshape refuses
+					// Layer.Trinket), so its items are not appearances a picker
+					// can offer - and several of them (TrinketTalisman, for one)
+					// roll their art at random, which would only make the
+					// catalogue totals wobble from start to start.
+					if ( layer == Layer.Trinket )
 						continue;
 
 					// Art deliberately kept out of the picker: the demon-wings cloak and
@@ -413,6 +455,14 @@ namespace Server.Items
 					int missSound = weapon != null ? weapon.MissSound : 0;
 
 					Register( table, seen, layer, made.ItemID, DisplayName( made, t ), t, hasWeaponSkill, weaponSkill, hitSound, missSound );
+
+					// The rest of the class's own art family, when the constructor
+					// rolled its ItemID from a list instead of using one fixed art.
+					RegisterRolledVariants( table, seen, rolled, layer, made.ItemID, t, hasWeaponSkill, weaponSkill, hitSound, missSound );
+
+					// Any arts the class declares with [TransmogrifyVariants],
+					// for branches a single construction does not always reach.
+					RegisterDeclaredVariants( table, seen, t, layer, made.ItemID, hasWeaponSkill, weaponSkill, hitSound, missSound );
 
 					// Gem jewellery shares one family of arts (a necklace, circlet,
 					// ring, bracelet or earrings for every gem type), but every class
@@ -431,6 +481,8 @@ namespace Server.Items
 				}
 				finally
 				{
+					Utility.RandomListListener = null;
+
 					if ( made != null && !made.Deleted )
 						made.Delete();
 				}
@@ -494,6 +546,88 @@ namespace Server.Items
 
 			seen[key] = option;
 			list.Add( option );
+		}
+
+		// Some classes pick their art from a list in the parameterless
+		// constructor (ItemID = Utility.RandomList( ... )): a single instance only
+		// shows the one variant it rolled, and that roll changes on every server
+		// start, which is why plate arms shapes, club shapes and others kept
+		// disappearing from the picker again. While the class was constructed the
+		// catalogue listened to Utility.RandomList; a rolled list that contains
+		// the art the instance ended up with is that class's own art family, so
+		// every usable entry in it is registered here under the same slot, weapon
+		// skill and voice as the rolled art. The contains test matters: helpers a
+		// constructor calls can roll lists of their own (skill ids, hues) which
+		// must not be mistaken for art.
+		private static void RegisterRolledVariants( Dictionary<Layer, List<TransmogrifyOption>> table, Dictionary<string, TransmogrifyOption> seen,
+			List<int[]> rolled, Layer layer, int itemID, Type sourceType, bool hasWeaponSkill, SkillName weaponSkill, int hitSound, int missSound )
+		{
+			if ( rolled == null )
+				return;
+
+			for ( int i = 0; i < rolled.Count; i++ )
+			{
+				int[] list = rolled[i];
+
+				if ( !ContainsArt( list, itemID ) )
+					continue;
+
+				for ( int j = 0; j < list.Length; j++ )
+					RegisterVariantArt( table, seen, layer, list[j], itemID, sourceType, hasWeaponSkill, weaponSkill, hitSound, missSound );
+			}
+		}
+
+		// Arts a class declares with [TransmogrifyVariants( ... )], so a branch
+		// the one catalogue construction did not roll (WizardWand's scepters, or
+		// its wands when the scepters were rolled) is still offered on every
+		// start.
+		private static void RegisterDeclaredVariants( Dictionary<Layer, List<TransmogrifyOption>> table, Dictionary<string, TransmogrifyOption> seen,
+			Type sourceType, Layer layer, int itemID, bool hasWeaponSkill, SkillName weaponSkill, int hitSound, int missSound )
+		{
+			object[] attributes = sourceType.GetCustomAttributes( typeof( TransmogrifyVariantsAttribute ), false );
+
+			for ( int a = 0; a < attributes.Length; a++ )
+			{
+				int[] arts = ( (TransmogrifyVariantsAttribute) attributes[a] ).ItemIDs;
+
+				if ( arts == null )
+					continue;
+
+				for ( int i = 0; i < arts.Length; i++ )
+					RegisterVariantArt( table, seen, layer, arts[i], itemID, sourceType, hasWeaponSkill, weaponSkill, hitSound, missSound );
+			}
+		}
+
+		// One art from a class's own family. Non-zero, not the art already
+		// registered as the rolled one, not excluded, and named by the tiledata
+		// (an unnamed tile is not a shape a player can wear and would show as a
+		// blank entry).
+		private static void RegisterVariantArt( Dictionary<Layer, List<TransmogrifyOption>> table, Dictionary<string, TransmogrifyOption> seen,
+			Layer layer, int art, int rolledItemID, Type sourceType, bool hasWeaponSkill, SkillName weaponSkill, int hitSound, int missSound )
+		{
+			if ( art <= 0 || art == rolledItemID || IsExcludedAppearance( art ) )
+				return;
+
+			string name = BaseName( art );
+
+			if ( string.IsNullOrEmpty( name ) )
+				return;
+
+			Register( table, seen, layer, art, name, sourceType, hasWeaponSkill, weaponSkill, hitSound, missSound );
+		}
+
+		private static bool ContainsArt( int[] list, int itemID )
+		{
+			if ( list == null )
+				return false;
+
+			for ( int i = 0; i < list.Length; i++ )
+			{
+				if ( list[i] == itemID )
+					return true;
+			}
+
+			return false;
 		}
 
 		// A constructed gem jewellery class only carries the default gem art, so

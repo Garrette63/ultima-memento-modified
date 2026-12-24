@@ -4,6 +4,11 @@ using Server.Items;
 
 namespace Server.Items
 {
+	// The transmog catalogue runs this constructor once, so it only ever sees
+	// whichever of the two art rolls below that run happened to take (the four
+	// wand shapes, or the one-in-ten scepter shapes). Declared here so the
+	// picker offers all of them for a bludgeoning weapon on every server start.
+	[TransmogrifyVariants( 0xDF2, 0xDF3, 0xDF4, 0xDF5, 0x26BC, 0x26C6 )]
 	public class WizardWand : BaseBashing
 	{
 		public override WeaponAbility PrimaryAbility{ get{ return WeaponAbility.PsychicAttack; } }
