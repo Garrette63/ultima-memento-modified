@@ -48,6 +48,7 @@ namespace Server.Items
 		private readonly string m_RenameText; // pending text in the Rename line
 		private readonly string m_StartName; // visible name when the picker first opened
 		private readonly TransmogrifyPreview m_Preview;
+		private readonly bool m_NeedsPaperdoll; // this draw built a fresh model, so the window must be asked for again
 
 		public TransmogrifyGump( Mobile from, Item item ) : this( from, item, null, -1, 0, false, 0 )
 		{
@@ -119,10 +120,15 @@ namespace Server.Items
 			// client-side and the rebuild must not re-announce the mobile - that is what
 			// used to take the paperdoll down with it.
 			TransmogrifyPreview preview = null;
+			bool freshPreview = false;
 
 			try
 			{
 				preview = TransmogrifyPreview.For( from, item );
+
+				// A preview that has not been announced yet is a brand-new model: this
+				// draw is the one that has to ask for its paperdoll window afterwards.
+				freshPreview = !preview.Presented;
 
 				// the doll is naked apart from the piece being changed unless the player
 				// has turned the rest of their outfit on
@@ -147,6 +153,10 @@ namespace Server.Items
 				// the gump that goes with it (see OpenPaperdoll).
 				if ( !preview.Presented )
 					preview.Present( from );
+
+				// Every redraw re-arms the idle safety timer, so an open picker never
+				// loses its doll to the ten-minute expiry while the player is using it.
+				preview.KeepAlive();
 			}
 			catch ( Exception ex )
 			{
@@ -167,6 +177,7 @@ namespace Server.Items
 			}
 
 			m_Preview = preview;
+			m_NeedsPaperdoll = freshPreview && preview != null;
 
 			Closable = true;
 			Disposable = true;
@@ -429,7 +440,15 @@ namespace Server.Items
 
 		private void Reopen( Mobile from, int selected, int page, bool showGear, bool revert, string name, string renameText )
 		{
-			from.SendGump( new TransmogrifyGump( from, m_Item, m_Scroll, selected, page, showGear, m_GoldCost, revert, name, m_StartName, renameText ) );
+			TransmogrifyGump gump = new TransmogrifyGump( from, m_Item, m_Scroll, selected, page, showGear, m_GoldCost, revert, name, m_StartName, renameText );
+
+			from.SendGump( gump );
+
+			// A redraw normally leaves the already-open window alone. Only a draw that
+			// had to build a fresh model (e.g. after an idle expiry) asks for the
+			// paperdoll again, and only after its gump packet, exactly like the first open.
+			if ( gump.m_NeedsPaperdoll )
+				gump.OpenPaperdoll( from );
 		}
 
 		// The paperdoll request goes out AFTER the gump packet. Sent before it, some

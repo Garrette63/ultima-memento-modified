@@ -47,6 +47,7 @@ namespace Server.Items
 		private readonly Mobile m_Owner;
 		private Item m_Focus;
 		private Timer m_Timeout;
+		private Timer m_Anchor;
 		private bool m_Presented;
 		private bool m_ShowGear;
 
@@ -262,6 +263,10 @@ namespace Server.Items
 
 			m_Presented = true;
 
+			// Stand the model where the player is now before announcing it, so the
+			// first view the client gets is not behind a player who has walked on.
+			SyncPlace();
+
 			// 0x20 tells the client the mobile exists at all, 0x78 gives it the body,
 			// hue and every worn layer. Both are needed: with 0x78 alone some clients
 			// ignore the following paperdoll request entirely.
@@ -269,11 +274,92 @@ namespace Server.Items
 			from.Send( new MobileIncoming( from, this ) );
 
 			// Safety net: a preview the player never answers for cleans itself up.
+			RestartExpiry();
+
+			// The client drops a mobile that is further than its view range from the
+			// player, and a dropped mobile takes its paperdoll window with it; follow
+			// the player so the preview is never left behind (see Anchor).
+			if ( m_Anchor != null )
+				m_Anchor.Stop();
+
+			m_Anchor = new AnchorTimer( this );
+			m_Anchor.Start();
+		}
+
+		// Re-arms the idle safety timer. The picker calls this on every redraw, so a
+		// preview is only picked up after ten full minutes without the player
+		// touching the picker at all.
+		public void KeepAlive()
+		{
+			if ( m_Presented && !Deleted )
+				RestartExpiry();
+		}
+
+		private void RestartExpiry()
+		{
 			if ( m_Timeout != null )
 				m_Timeout.Stop();
 
 			m_Timeout = new ExpiryTimer( this );
 			m_Timeout.Start();
+		}
+
+		// Moves the model onto the player's current coordinates. On Map.Internal this
+		// is silent: Map.OnMove returns early for it and GetClientsInRange is empty,
+		// so only this class's own packets reach the player.
+		private void SyncPlace()
+		{
+			Mobile owner = m_Owner;
+
+			if ( owner == null || owner.Deleted )
+				return;
+
+			if ( Location != owner.Location )
+				SetLocation( owner.Location, false );
+
+			if ( Direction != owner.Direction )
+				Direction = owner.Direction;
+		}
+
+		// Keeps the model beside its owner. ClassicUO/TazUO World.Update prunes every
+		// mobile whose Distance exceeds the client's view range (RemoveMobile ->
+		// Mobile.Destroy -> disposes a non-player's PaperDollGump/ModernPaperdoll),
+		// and the server never moves this model on its own, so walking or recalling
+		// away from where the picker opened used to close the paperdoll on its own.
+		// MobileMoving (0x77) moves the client's existing copy in place; unlike
+		// MobileIncoming (0x78) it does not re-create the mobile, so the open window
+		// is left alone.
+		private void Anchor()
+		{
+			if ( Deleted || !m_Presented )
+				return;
+
+			Mobile owner = m_Owner;
+
+			if ( owner == null || owner.Deleted )
+			{
+				Dismiss( owner );
+				return;
+			}
+
+			if ( owner.Map == null || owner.Map == Map.Internal )
+				return;
+
+			bool moved = Location != owner.Location;
+
+			if ( !moved )
+			{
+				if ( Direction != owner.Direction )
+					Direction = owner.Direction;
+
+				return;
+			}
+
+			SetLocation( owner.Location, false );
+			Direction = owner.Direction;
+
+			if ( owner.NetState != null )
+				owner.Send( new MobileMoving( this, Notoriety.Compute( owner, this ) ) );
 		}
 
 		// Re-states the whole outfit as individual 0x2E packets. 0x78 already carries
@@ -313,6 +399,12 @@ namespace Server.Items
 				m_Timeout = null;
 			}
 
+			if ( m_Anchor != null )
+			{
+				m_Anchor.Stop();
+				m_Anchor = null;
+			}
+
 			if ( from != null )
 			{
 				if ( from.NetState != null )
@@ -326,6 +418,25 @@ namespace Server.Items
 
 			if ( !Deleted )
 				Delete();
+		}
+
+		// Follows the owner every half second while the picker is open, so the client
+		// never culls the model for being out of view range. Ticks only send when the
+		// player has actually moved.
+		private class AnchorTimer : Timer
+		{
+			private readonly TransmogrifyPreview m_Preview;
+
+			public AnchorTimer( TransmogrifyPreview preview ) : base( TimeSpan.FromMilliseconds( 500.0 ), TimeSpan.FromMilliseconds( 500.0 ) )
+			{
+				m_Preview = preview;
+				Priority = TimerPriority.TwoFiftyMS;
+			}
+
+			protected override void OnTick()
+			{
+				m_Preview.Anchor();
+			}
 		}
 
 		private class ExpiryTimer : Timer
